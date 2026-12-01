@@ -40,6 +40,9 @@ const LINHA_CARIMBO = [
   /^Este documento foi gerado pelo usuário/i,
   /^Este documento é cópia do original/i,
   /^Para conferir o original, acesse/i,
+  // eproc (TJMG, TRFs): "Processo 1001316-29.2026.8.13.0407/MG, Evento 1, NOT12, Página 1"; sem isso o anexo
+  // escaneado parecia ter texto e não ia para o OCR (a notificação com a data do contrato ficava ilegível)
+  /^Processo [\d.\-]+\/[A-Z]{2}, Evento \d+, [\w-]+, Página \d+$/i,
 ];
 export const semCarimbo = (texto) => String(texto || '').split('\n')
   .filter((l) => !LINHA_CARIMBO.some((re) => re.test(l.trim()))).join('\n').trim();
@@ -105,21 +108,36 @@ export async function extrairPaginasPdf(buffer, { maxPaginas = 400, minCharsSemO
   const precisam = saida.filter((p) => semCarimbo(p.texto).length < minCharsSemOcr);
   if (ocr && precisam.length) {
     const src = await PDFDocument.load(buffer, { ignoreEncryption: true });
-    for (const p of precisam) {
+    // inicial escaneada de 30 páginas levava ~2 min em série: 4 páginas por vez no Textract
+    await emParalelo(precisam, 4, async (p) => {
       try {
         const um = await PDFDocument.create();
         const [pg] = await um.copyPages(src, [p.pagina - 1]);
         um.addPage(pg);
         const bytes = await um.save();
-        if (bytes.length > 9.5 * 1024 * 1024) continue; // limite do Textract síncrono
+        if (bytes.length > 9.5 * 1024 * 1024) return; // limite do Textract síncrono
         p.texto = await ocrBytes(bytes);
         p.ocr = true;
       } catch (e) {
         p.erroOcr = String(e.message || e).slice(0, 200);
       }
-    }
+    });
   }
   return saida;
+}
+
+// roda fn sobre os itens com no máximo n ao mesmo tempo (a ordem do resultado é a dos itens)
+export async function emParalelo(itens, n, fn) {
+  const out = new Array(itens.length);
+  let i = 0;
+  const trabalhador = async () => {
+    while (i < itens.length) {
+      const k = i++;
+      out[k] = await fn(itens[k], k);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(n, itens.length) }, trabalhador));
+  return out;
 }
 
 export async function extrairPaginas(doc, buffer, opts) {

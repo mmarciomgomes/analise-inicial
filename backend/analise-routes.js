@@ -180,7 +180,7 @@ function registerAnaliseRoutes(app, { getDb, baixarArquivo } = {}) {
         });
       }
     }
-    const r1 = await E.enfileirar(db, { codigoEscritorio: ce, idProcesso: proc._id, etapa, criadoPor: req.body.userId, prioridade: 3, payload: { manual: true } });
+    const r1 = await E.enfileirar(db, { codigoEscritorio: ce, idProcesso: proc._id, etapa, criadoPor: req.body.userId, prioridade: 1, payload: { manual: true } });
     await E.setEstado(db, proc._id, E.ESTADOS.NA_FILA, { iniciadoPor: oid(req.body.userId) });
     res.json({ ok: true, ...r1 });
   }));

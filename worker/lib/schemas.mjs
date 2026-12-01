@@ -74,7 +74,7 @@ export const schemaFicha = {
         properties: {
           numero: { type: ['string', 'null'] },
           produto: { type: ['string', 'null'], enum: ['pessoal', 'consignado', 'cartao', 'conta', 'inss', 'cheque_especial', 'outro', null] },
-          dataContratacao: { type: ['string', 'null'], description: 'aaaa-mm-dd' },
+          dataContratacao: { type: ['string', 'null'], description: 'aaaa-mm-dd; se a inicial só diz mês/ano, aaaa-mm' },
           valor: { type: ['number', 'null'] },
           qtdParcelas: { type: ['integer', 'null'] },
           valorParcela: { type: ['number', 'null'] },
@@ -82,6 +82,16 @@ export const schemaFicha = {
           pagina: { type: ['integer', 'null'] }, doc: { type: ['string', 'null'] }, trecho: { type: ['string', 'null'] },
         },
       },
+    },
+    // o contrato discutido: o número citado na inicial ou, sem ele, o contrato dos documentos do cliente que casa com o narrado
+    contratoIdentificado: {
+      type: ['object', 'null'],
+      properties: {
+        numero: { type: 'string' },
+        criterio: { type: 'string', description: 'Ex.: "citado na inicial (p. 3)" ou "data out/2025, R$ 600,00 e 12x R$ 159,00 casam com o contrato do cliente"' },
+        doc: { type: ['string', 'null'] }, pagina: { type: ['integer', 'null'] },
+      },
+      required: ['numero', 'criterio'],
     },
     fatos: {
       type: 'object',
@@ -131,7 +141,7 @@ export const schemaFicha = {
     },
     observacoes: { type: 'array', items: { type: 'string' } },
   },
-  required: ['autor', 'advogados', 'poloPassivo', 'contratos', 'fatos', 'pedidos', 'processo'],
+  required: ['autor', 'advogados', 'poloPassivo', 'contratos', 'contratoIdentificado', 'fatos', 'pedidos', 'processo'],
 };
 
 export const schemaComparacao = {

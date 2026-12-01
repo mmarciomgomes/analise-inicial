@@ -171,12 +171,28 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
     base.teses.unshift({ tese: 'fraude', papel: 'principal', motivo: 'A parte não reconhece a contratação e pede a nulidade/inexistência do contrato (Manual cap. 15).', confianca: null, regra: 'fraude-sem-reconhecimento' });
     base.alertas.push({ nivel: 'atencao', regra: 'fraude-sem-reconhecimento', texto: `Contratação não reconhecida (${reconhece === 'nao' ? 'negada' : 'não admitida'}) com pedido de nulidade/inexistência: tese principal ajustada para fraude${antes.length ? ` (antes: ${antes.map((t) => nomeTese(pacote, t)).join(', ')})` : ''}.` });
   }
+  // Desconto em conta que recebe benefício social (5.2) como principal: é a defesa inteira. Cancelamento do débito,
+  // desconto padrão e revisional pedidos de forma cumulada/subsidiária não entram (feedback dos usuários).
+  const principalConta = base.teses.some((t) => t.tese === 'desconto.conta' && t.papel === 'principal');
+  if (principalConta && !base.teses.some((t) => t.papel === 'principal' && /^(fraude|nao_cliente|mero_pagador|negativacao|saque_eletronico)(\.|$)/.test(t.tese))) {
+    const fora = base.teses.filter((t) => t.tese !== 'desconto.conta');
+    if (fora.length) {
+      base.teses = base.teses.filter((t) => t.tese === 'desconto.conta');
+      base.alertas.push({ nivel: 'info', regra: 'so-desconto-conta', texto: `Desconto em conta de benefício social (5.2): ${fora.map((t) => nomeTese(pacote, t.tese)).join(', ')} descartada(s).` });
+    }
+  }
   let dec = executarRegras(pacote?.regras, fatos, 'triagem', base);
   dec = consolidarTeses(dec, pacote);
 
   // subsídios: matriz + itens que as regras pediram
   const daMatriz = subsidiosDaMatriz(pacote, dec.teses);
   for (const s of dec.subsidios) if (!daMatriz.some((x) => x.item === s.item)) daMatriz.push({ item: s.item, origem: `regra:${s.regra}` });
+  // contrato discutido já identificado (número na inicial ou casado com os documentos do cliente):
+  // as telas do SAG são só desse contrato, não de todos os do CPF
+  const numeroDiscutido = fatos.ficha?.contratoIdentificado?.numero || (fatos.ficha?.contratos || []).find((c) => c?.numero)?.numero;
+  if (numeroDiscutido) {
+    for (const x of daMatriz) if (/^Telas do SAG com todos os contratos/i.test(x.item)) x.item = `Telas do SAG do contrato nº ${numeroDiscutido} (data de celebração, último pagamento e status)`;
+  }
   dec.subsidiosSolicitar = dec.aguardarDespacho ? daMatriz.filter((x) => x.origem === '*') : daMatriz;
 
   // confiança da triagem = menor confiança entre as principais
@@ -213,6 +229,22 @@ function escolherContrato(fichaP, sag) {
   const citados = (fichaP?.contratos || []).map((c) => soDigitos(c?.numero)).filter(Boolean);
   const porNumero = contratos.find((c) => citados.includes(soDigitos(c?.numero)));
   if (porNumero) return { ...porNumero, criterio: 'numero citado na inicial' };
+  const identificado = soDigitos(fichaP?.contratoIdentificado?.numero);
+  const porIdentificado = identificado && contratos.find((c) => soDigitos(c?.numero) === identificado);
+  if (porIdentificado) return { ...porIdentificado, criterio: `identificado na leitura: ${fichaP.contratoIdentificado.criterio || ''}`.trim() };
+  // sem número, mas com a data da contratação: o contrato celebrado nesse dia (tolerância de 3 dias: a inicial
+  // costuma citar a data do crédito, não a da proposta) ou, se a inicial só diz mês/ano, o único daquele mês
+  const datasDia = (fichaP?.contratos || []).map((c) => c?.dataContratacao).filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d || '')).map(toDate).filter(Boolean);
+  if (datasDia.length) {
+    const dist = (c) => Math.min(...datasDia.map((d) => Math.abs((toDate(c?.dataCelebracao) || new Date(0)) - d)));
+    const [maisPerto] = contratos.filter((c) => toDate(c?.dataCelebracao)).sort((a, b) => dist(a) - dist(b));
+    if (maisPerto && dist(maisPerto) <= 3 * 86400000) return { ...maisPerto, criterio: 'data da contratação citada na inicial' };
+  }
+  const meses = (fichaP?.contratos || []).map((c) => String(c?.dataContratacao || '').match(/^(\d{4})-(\d{2})$/)).filter(Boolean).map((m) => `${m[1]}-${m[2]}`);
+  if (meses.length) {
+    const doMes = contratos.filter((c) => { const d = toDate(c?.dataCelebracao); return d && meses.includes(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`); });
+    if (doMes.length === 1) return { ...doMes[0], criterio: 'único contrato do mês citado na inicial' };
+  }
   // SCR (Manual 4.2): o contrato que existia e não estava liquidado na data-base; desempata pelo valor mais próximo do lançado
   // data-base do SCR costuma vir como mês/ano ("08/2026"): vale o último dia do mês
   const mesAno = String(fichaP?.fatos?.dataScr || '').trim().match(/^(\d{1,2})\/(\d{4})$/);

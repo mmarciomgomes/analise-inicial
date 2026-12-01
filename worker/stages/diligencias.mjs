@@ -317,6 +317,6 @@ export async function executar(ctx) {
     alertas, em: new Date(),
   };
   await ctx.salvar({ diligencias });
-  await E.enfileirar(db, { codigoEscritorio: processo.codigoEscritorio, idProcesso: processo._id, etapa: 'triagem', prioridade: 3 });
+  await E.enfileirar(db, { codigoEscritorio: processo.codigoEscritorio, idProcesso: processo._id, etapa: 'triagem', prioridade: Math.min(3, ctx.job?.prioridade ?? 3) });
   return { outrasAcoes: outras.length, alertas: alertas.length };
 }

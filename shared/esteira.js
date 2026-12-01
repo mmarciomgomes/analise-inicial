@@ -131,7 +131,12 @@ async function enfileirar(db, { codigoEscritorio, idProcesso, etapa, payload = {
     const r = await db.collection('analiseJobs').insertOne(doc);
     return { ok: true, jobId: r.insertedId };
   } catch (e) {
-    if (e?.code === 11000) return { ok: true, duplicado: true }; // já existe job ativo dessa etapa
+    if (e?.code === 11000) {
+      // já existe job ativo dessa etapa: se o novo pedido é mais urgente (ex.: envio manual de pasta que estava
+      // na fila automática), o job que espera assume a prioridade dele
+      await db.collection('analiseJobs').updateOne({ idProcesso: doc.idProcesso, chave: doc.chave, status: 'queued' }, { $min: { prioridade } });
+      return { ok: true, duplicado: true };
+    }
     throw e;
   }
 }

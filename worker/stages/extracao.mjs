@@ -5,7 +5,11 @@ import { textoComMarcadores } from '../lib/docs.mjs';
 import { E, U, paginasDoSegmento } from '../lib/contexto.mjs';
 
 // anexos que ajudam a preencher a ficha (até 3 páginas de cada)
-const ANEXOS_UTEIS = ['procuracao', 'documento_identidade', 'comprovante_residencia', 'declaracao_residencia_terceiro', 'extrato_inss', 'extrato_bancario', 'contrato', 'relatorio_scr', 'extrato_spc_serasa', 'print_serasa_limpa_nome', 'decisao_judicial'];
+const ANEXOS_UTEIS = ['procuracao', 'documento_identidade', 'comprovante_residencia', 'declaracao_residencia_terceiro', 'extrato_inss', 'extrato_bancario', 'contrato', 'relatorio_scr', 'extrato_spc_serasa', 'print_serasa_limpa_nome', 'decisao_judicial',
+  // a notificação extrajudicial e o B.O. costumam trazer a data/nº do contrato que a inicial omite
+  'reclamacao_administrativa', 'boletim_ocorrencia'];
+// peças que só o cliente produz (subsídios): nunca vêm do autor
+const TIPOS_DO_CLIENTE = ['tela_sag', 'trilha_contratacao', 'demonstrativo_credito', 'demonstrativo_debito', 'ret', 'tela_nfc', 'termo_refin'];
 
 export async function executar(ctx) {
   const { db, processo, analise } = ctx;
@@ -14,11 +18,22 @@ export async function executar(ctx) {
   const inicial = segs.filter((s) => s.tipo === 'peticao_inicial');
   if (!inicial.length) throw new Error('Ingestão sem petição inicial.');
 
+  // documentos que o cliente (Crefisa) mandou e foram anexados à pasta: não são prova do autor.
+  // Só servem para achar o número do contrato que a inicial descreve (contratoIdentificado).
+  const nomeDoc = new Map((analise?.ingestao?.documentos || []).map((d) => [String(d.docId), d.nome || '']));
+  const reCliente = ctx.pacote.documentosDoCliente ? new RegExp(ctx.pacote.documentosDoCliente, 'i') : null;
+  const doCliente = (s) => TIPOS_DO_CLIENTE.includes(s.tipo) || !!(reCliente && reCliente.test(nomeDoc.get(String(s.docId)) || ''));
+
   const partes = [];
   for (const s of inicial) partes.push({ docId: s.docId, titulo: 'PETIÇÃO INICIAL', paginas: await paginasDoSegmento(db, s) });
-  for (const s of segs.filter((x) => ANEXOS_UTEIS.includes(x.tipo))) {
+  for (const s of segs.filter((x) => ANEXOS_UTEIS.includes(x.tipo) && !doCliente(x))) {
     const pags = await paginasDoSegmento(db, { ...s, paginaFinal: Math.min(s.paginaFinal, s.paginaInicial + 2) });
     partes.push({ docId: s.docId, titulo: `ANEXO: ${s.tipo}`, paginas: pags.map((p) => ({ ...p, texto: p.texto.slice(0, 5000) })) });
+  }
+  // dos documentos do cliente, só a 1ª página dos contratos e resumos de operação (número, data, valor, parcelas)
+  for (const s of segs.filter((x) => doCliente(x) && ['contrato', 'demonstrativo_credito', 'tela_sag', 'outro'].includes(x.tipo)).slice(0, 15)) {
+    const pags = await paginasDoSegmento(db, { ...s, paginaFinal: s.paginaInicial });
+    partes.push({ docId: s.docId, titulo: `DOCUMENTO DO CLIENTE (só para contratoIdentificado): ${nomeDoc.get(String(s.docId)) || s.tipo}`, paginas: pags.map((p) => ({ ...p, texto: p.texto.slice(0, 2500) })) });
   }
   const texto = textoComMarcadores(partes, 160000);
 
@@ -45,6 +60,6 @@ export async function executar(ctx) {
     assinaturaInicial: U.assinaturaTexto(textoInicial),
     extracao: { modelo, em: new Date(), alertas, versaoManual: ctx.pacote.versao },
   });
-  await E.enfileirar(db, { codigoEscritorio: processo.codigoEscritorio, idProcesso: processo._id, etapa: 'diligencias', prioridade: 3 });
+  await E.enfileirar(db, { codigoEscritorio: processo.codigoEscritorio, idProcesso: processo._id, etapa: 'diligencias', prioridade: Math.min(3, ctx.job?.prioridade ?? 3) });
   return { cpf: !!cpf, advogados: (ficha.advogados || []).length };
 }

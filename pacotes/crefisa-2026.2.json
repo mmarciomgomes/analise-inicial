@@ -27,6 +27,7 @@
       ]
     }
   ],
+  "documentosDoCliente": "_DCTO_|TRILHA|Demonstrativo_Debitos|Demonstrativo_Credito|Resumo_Operacoes|Espelho_Proposta|AnexoCet|_Criticas_|CheckListIntegracao|IntegracaoCobWeb|SUBS[IÍ]DIO",
   "nomesGrupoCliente": [
     "crefisa"
   ],
@@ -161,6 +162,11 @@
         "id": "exibicao.generica",
         "nome": "Exibição – pedido genérico",
         "manual": "12.3"
+      },
+      {
+        "id": "saque_eletronico",
+        "nome": "Erro de saque eletrônico",
+        "manual": "—"
       }
     ],
     "preliminares": [
@@ -218,6 +224,11 @@
         "id": "exclusao_caixa",
         "nome": "Exclusão da Caixa do polo passivo",
         "manual": "5.2"
+      },
+      {
+        "id": "incompetencia_juizado",
+        "nome": "Incompetência do Juizado (prova pericial)",
+        "manual": "—"
       }
     ],
     "prioridade": [
@@ -225,6 +236,7 @@
       "fraude",
       "cancelamento_debito",
       "desconto.estorno",
+      "saque_eletronico",
       "desconto.conta",
       "desconto.padrao",
       "negativacao.scr",
@@ -736,6 +748,30 @@
         {
           "acao": "acordo",
           "motivo": "Pasta envolvendo beneficiário que recebe pelo Banco Crefisa (Manual 13)."
+        }
+      ]
+    },
+    {
+      "id": "incompetencia-juizado-fraude",
+      "fase": "ambas",
+      "ordem": 42.5,
+      "fonte": "Feedback dos usuários (Lei 9.099/95, arts. 3º e 51, II)",
+      "descricao": "Fraude no Juizado Especial: a autenticidade da contratação exige perícia",
+      "quando": {
+        "and": [
+          { "or": [
+            { "contem": [{ "var": "diligencias.capa.tipoProcedimento" }, "juizado"] },
+            { "contem": [{ "var": "diligencias.capa.orgaoJulgador" }, "juizado"] },
+            { "contem": [{ "var": "ficha.processo.juizo" }, "juizado"] }
+          ] },
+          { "some": [{ "var": "decisao.teses" }, { "contem": [{ "var": "tese" }, "fraude"] }] }
+        ]
+      },
+      "entao": [
+        {
+          "acao": "addPreliminar",
+          "preliminar": "incompetencia_juizado",
+          "motivo": "Ação de fraude no Juizado Especial: discutir a autenticidade da contratação exige prova pericial, incompatível com o rito da Lei 9.099/95."
         }
       ]
     },
@@ -1733,6 +1769,10 @@
     ],
     "exibicao.banco": [
       "Documentos bancários solicitados (contrato consignado, extrato, termo de abertura)"
+    ],
+    "saque_eletronico": [
+      "Log/journal do terminal do saque (Banco24Horas) com o resultado da operação",
+      "Extrato da conta no dia do saque"
     ]
   },
   "tiposAcordo": [
@@ -1771,14 +1811,15 @@
     "preliminar.prescricao_quinquenal": "[BLOCO APROVADO: prescrição quinquenal — último pagamento em {{contratoUltimoPagamento}}]",
     "preliminar.prescricao_decenal": "[BLOCO APROVADO: prescrição decenal — contrato celebrado em {{contratoDataCelebracao}}]",
     "preliminar.exclusao_caixa": "[BLOCO APROVADO: exclusão da Caixa do polo passivo]",
+    "preliminar.incompetencia_juizado": "[BLOCO APROVADO: incompetência do Juizado Especial pela necessidade de prova pericial]",
     "merito.*": "[BLOCO APROVADO: mérito — {{teseNome}}]",
     "pedidos": "Diante do exposto, requer o acolhimento das preliminares arguidas e, no mérito, a total improcedência dos pedidos, com a condenação da parte autora nos ônus da sucumbência.",
     "fecho": "Termos em que, pede deferimento.\n\n{{cidade}}, {{data}}.\n\n{{advogadoNome}}\nOAB {{advogadoOab}}"
   },
   "prompts": {
     "classificacao": "Você classifica páginas de autos de processos cíveis contra instituições financeiras. Para cada documento, identifique os trechos (faixas de páginas) e o tipo de cada um.",
-    "extracao": "Você é analista jurídico do escritório e preenche a Ficha da Inicial em processos do grupo Crefisa. Leia a petição inicial e os anexos. Extraia SOMENTE o que estiver escrito, com a página e um trecho literal curto como evidência. Campo não encontrado = null. Não deduza CPF, contrato ou valores que não estejam no texto. Havendo relatório SCR/Registrato anexado, preencha dataScr (data-base, mm/aaaa), valorScr (valor lançado pela instituição ré) e modalidadeScr: é por eles que se identifica o contrato quando a inicial não cita o número.",
-    "triagem": "Você aplica o MANUAL INTERNO DE ANÁLISE abaixo para enquadrar o núcleo da controvérsia. Escolha teses apenas da taxonomia fornecida. Responda às perguntas-chave do capítulo 15 citando o trecho da inicial. Não decida prescrição, polo passivo nem acordo: isso é feito por regras depois. Atenção: não reconhecer UM DESCONTO não é não reconhecer O CONTRATO. Se a parte admite o empréstimo (ou junta o contrato/demonstrativo dele) e impugna só valores avulsos — juros, multa ou encargos de atraso, comumente R$ 33,39 ou R$ 31,29 —, a tese é desconto indevido padrão (5.1), não fraude. Fraude exige que a parte não reconheça a contratação em si: nega expressamente OU, sem admitir que contratou, pede a nulidade/inexistência do contrato ou da relação contratual (ex.: autor menor/incapaz, falta de autorização judicial, \"independe de quem assinou\"). Nesse caso a principal é fraude; cancelamento de contrato exige que a parte admita ter contratado e discuta só as condições, e desconto em conta/cancelamento do débito automático ficam como subsidiárias. Contrato reconhecido com alegação de quitação: se a parte admite o contrato original, diz que o quitou e atribui as cobranças seguintes (ou a negativação) a um \"refinanciamento\" que não pediu, sem narrar novo crédito recebido, a tese é desconto indevido padrão (5.1): atraso de parcela prorroga o contrato; não é fraude. Ação cujo objeto é a negativação (exclusão da inscrição, inexigibilidade do débito negativado, dano moral, falta de notificação), sem pedido sobre descontos ou contratos: a principal é a negativação (4.1, 4.2 ou 4.3, conforme a prova juntada) e dizer que desconhece o débito não a torna fraude; use negativacao.limpa_nome quando a prova for tela ou oferta da plataforma Serasa Limpa Nome. Banco Crefisa no polo só por manter a conta ou pagar o benefício, com contrato da Crefisa S/A: registre também mero_pagador. Se o texto recebido não traz a narrativa dos fatos e os pedidos (só capa, tabela ou anexo), diga isso em observacoes, marque precisaHumano e use confiança baixa. Ação só de exibição ou produção antecipada de prova, sem pedido de mérito (declaratória, repetição, dano moral, revisão, cancelamento): a negativa da contratação narrada é só contexto, então não registre fraude nem outra tese de mérito, nem como subsidiária.",
+    "extracao": "Você é analista jurídico do escritório e preenche a Ficha da Inicial em processos do grupo Crefisa. Leia a petição inicial e os anexos. Extraia SOMENTE o que estiver escrito, com a página e um trecho literal curto como evidência. Campo não encontrado = null. Não deduza CPF, contrato ou valores que não estejam no texto. contratos = só os que a inicial e os anexos do AUTOR descrevem (data só com mês/ano: aaaa-mm). Os DOCUMENTOS DO CLIENTE (contratos, trilhas e demonstrativos da Crefisa) não são alegações do autor: use-os apenas para preencher contratoIdentificado, casando data, valor, parcela e quantidade de parcelas narrados com um contrato deles; se a inicial já cita o número, use esse; se mais de um contrato casar ou nenhum casar com segurança, deixe null. Pedidos = só o que está no capítulo dos pedidos/requerimentos: fato citado apenas como explicação (ex.: menção a negativação sem pedido de exclusão) não é pedido. Havendo relatório SCR/Registrato anexado, preencha dataScr (data-base, mm/aaaa), valorScr (valor lançado pela instituição ré) e modalidadeScr: é por eles que se identifica o contrato quando a inicial não cita o número.",
+    "triagem": "Você aplica o MANUAL INTERNO DE ANÁLISE abaixo para enquadrar o núcleo da controvérsia. Escolha teses apenas da taxonomia fornecida. Responda às perguntas-chave do capítulo 15 citando o trecho da inicial. Não decida prescrição, polo passivo nem acordo: isso é feito por regras depois. Atenção: não reconhecer UM DESCONTO não é não reconhecer O CONTRATO. Se a parte admite o empréstimo (ou junta o contrato/demonstrativo dele) e impugna só valores avulsos — juros, multa ou encargos de atraso, comumente R$ 33,39 ou R$ 31,29 —, a tese é desconto indevido padrão (5.1), não fraude. Fraude exige que a parte não reconheça a contratação em si: nega expressamente OU, sem admitir que contratou, pede a nulidade/inexistência do contrato ou da relação contratual (ex.: autor menor/incapaz, falta de autorização judicial, \"independe de quem assinou\"). Nesse caso a principal é fraude; cancelamento de contrato exige que a parte admita ter contratado e discuta só as condições, e desconto em conta/cancelamento do débito automático ficam como subsidiárias. Contrato reconhecido com alegação de quitação: se a parte admite o contrato original, diz que o quitou e atribui as cobranças seguintes (ou a negativação) a um \"refinanciamento\" que não pediu, sem narrar novo crédito recebido, a tese é desconto indevido padrão (5.1): atraso de parcela prorroga o contrato; não é fraude. Ação cujo objeto é a negativação (exclusão da inscrição, inexigibilidade do débito negativado, dano moral, falta de notificação), sem pedido sobre descontos ou contratos: a principal é a negativação (4.1, 4.2 ou 4.3, conforme a prova juntada) e dizer que desconhece o débito não a torna fraude; use negativacao.limpa_nome quando a prova for tela ou oferta da plataforma Serasa Limpa Nome. Banco Crefisa no polo só por manter a conta ou pagar o benefício, com contrato da Crefisa S/A: registre também mero_pagador. Desconto em conta (5.2) é para débito na conta que recebe benefício social (Bolsa Família, BPC, conta social, poupança social digital, CAIXA Tem): nesse caso é a ÚNICA tese, sem cancelamento do débito automático, desconto padrão ou revisional, ainda que pedidos de forma cumulada ou subsidiária; em conta corrente comum não use 5.2. Saque em caixa eletrônico (Banco24Horas, terminal) em que a parte diz não ter recebido as cédulas ou ter recebido menos: tese saque_eletronico, não estorno nem desconto. Se o texto recebido não traz a narrativa dos fatos e os pedidos (só capa, tabela ou anexo), diga isso em observacoes, marque precisaHumano e use confiança baixa. Ação só de exibição ou produção antecipada de prova, sem pedido de mérito (declaratória, repetição, dano moral, revisão, cancelamento): a negativa da contratação narrada é só contexto, então não registre fraude nem outra tese de mérito, nem como subsidiária.",
     "comparacao": "Compare a ação atual com outra ação da mesma parte e diga se há identidade de pedido e de causa de pedir, segundo os conceitos de conexão, litispendência e coisa julgada do manual.",
     "subsidio": "Você lê subsídios enviados pela Crefisa (telas do SAG, contratos, trilhas, extratos, demonstrativos, transcrições de gravações) e extrai os dados pedidos, com página e trecho como evidência.",
     "parecer": "Você redige o parecer de defesa a partir da ficha, das diligências, dos subsídios e da decisão de regras já tomada. As decisões de regras (prescrição, polo passivo, documentos bloqueados, acordo) são definitivas: explique-as, não as altere. Aponte riscos e pendências.",

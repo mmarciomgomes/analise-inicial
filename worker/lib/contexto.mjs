@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { baixarS3, extrairPaginas, sha256, suportado, ehAudio, metadadosPdf, S3_BUCKET } from './docs.mjs';
+import { baixarS3, extrairPaginas, sha256, suportado, ehAudio, metadadosPdf, semCarimbo, S3_BUCKET } from './docs.mjs';
 import { transcrever } from './llm.mjs';
 
 const require = createRequire(import.meta.url);
@@ -51,7 +51,9 @@ export async function carregarContexto(db, job) {
 export async function textoDoDocumento(db, doc, { maxPaginas = 400 } = {}) {
   const docId = doc._id;
   const existentes = await db.collection('analiseTextos').find({ docId }).sort({ pagina: 1 }).toArray();
-  if (existentes.length && existentes[0].size === (doc.size || null)) {
+  // cache feito antes de um carimbo novo entrar na lista guarda página escaneada sem OCR: refaz o documento
+  const semOcrPendente = !existentes.some((p) => !p.ocr && semCarimbo(p.texto).length < 40);
+  if (existentes.length && existentes[0].size === (doc.size || null) && semOcrPendente) {
     return { docId: String(docId), hash: existentes[0].hash, paginas: existentes.map((p) => ({ pagina: p.pagina, texto: p.texto, ocr: p.ocr })), meta: existentes[0].meta || null };
   }
   if (!suportado(doc)) return { docId: String(docId), hash: null, paginas: [], meta: null };

@@ -96,6 +96,45 @@ test('ação só de negativação: fraude sai e a negativação fica principal (
   assert.ok(comDesconto.teses.some((t) => t.tese === 'fraude' && t.papel === 'principal'));
 });
 
+test('desconto em conta de benefício social como principal: é a única tese', () => {
+  const triagemLLM = { produto: 'pessoal', teses: [{ tese: 'desconto.conta', papel: 'principal', confianca: 0.9 }, { tese: 'cancelamento_debito', papel: 'subsidiaria' }, { tese: 'revisional.pessoal', papel: 'subsidiaria' }] };
+  const dec = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }] }), triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(dec.teses.map((t) => t.tese), ['desconto.conta']);
+  // como subsidiária de desconto padrão, não mexe
+  const padrao = D.decidirTriagem({ pacote, ficha: fichaBase(), triagemLLM: { produto: 'pessoal', teses: [{ tese: 'desconto.padrao', papel: 'principal' }, { tese: 'desconto.conta', papel: 'subsidiaria' }] }, diligencias: {}, hoje: HOJE });
+  assert.equal(padrao.teses.length, 2);
+});
+
+test('fraude no Juizado Especial: preliminar de incompetência; fora do juizado ou sem fraude, não', () => {
+  const capaJec = { capa: { tipoProcedimento: 'Procedimento do Juizado Especial Cível' } };
+  const fraude = { produto: 'pessoal', teses: [{ tese: 'fraude', papel: 'principal', confianca: 0.9 }] };
+  const tem = (dec) => dec.preliminares.some((p) => p.preliminar === 'incompetencia_juizado');
+  assert.ok(tem(D.decidirTriagem({ pacote, ficha: fichaBase(), triagemLLM: fraude, diligencias: capaJec, hoje: HOJE })));
+  assert.ok(!tem(D.decidirTriagem({ pacote, ficha: fichaBase(), triagemLLM: fraude, diligencias: { capa: { tipoProcedimento: 'Procedimento Comum Cível' } }, hoje: HOJE })));
+  assert.ok(!tem(D.decidirTriagem({ pacote, ficha: fichaBase(), triagemLLM: { produto: 'pessoal', teses: [{ tese: 'desconto.padrao', papel: 'principal' }] }, diligencias: capaJec, hoje: HOJE })));
+});
+
+test('escolherContrato: identificado na leitura, data exata (±3 dias) e mês/ano com um só contrato', () => {
+  const sag = { contratos: [
+    { numero: '516120064306', dataCelebracao: '2025-02-22', status: 'aberto' },
+    { numero: '516120246023', dataCelebracao: '2025-10-14', status: 'aberto' },
+    { numero: '516120999999', dataCelebracao: '2026-03-01', status: 'aberto' },
+  ] };
+  assert.equal(D.escolherContrato({ contratoIdentificado: { numero: '516120246023', criterio: 'x' } }, sag).numero, '516120246023');
+  assert.equal(D.escolherContrato({ contratos: [{ dataContratacao: '2025-02-24' }] }, sag).numero, '516120064306');
+  assert.equal(D.escolherContrato({ contratos: [{ dataContratacao: '2025-10' }] }, sag).numero, '516120246023');
+  // sem nada: o em aberto mais recente
+  assert.equal(D.escolherContrato({}, sag).numero, '516120999999');
+});
+
+test('contrato identificado: telas do SAG só desse contrato', () => {
+  const ficha = fichaBase({ contratoIdentificado: { numero: '516120246023', criterio: 'data e valor' } });
+  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM: { produto: 'pessoal', teses: [{ tese: 'revisional.pessoal', papel: 'principal' }] }, diligencias: {}, hoje: HOJE });
+  const itens = dec.subsidiosSolicitar.map((x) => x.item);
+  assert.ok(itens.some((i) => i.includes('contrato nº 516120246023')));
+  assert.ok(!itens.some((i) => /todos os contratos/.test(i)));
+});
+
 test('mero pagador: Banco Crefisa no polo só por pagar o benefício, em empréstimo pessoal (10)', () => {
   const ficha = fichaBase({
     autor: { nome: 'JOÃO', recebeBeneficioPeloBancoCrefisa: { valor: true, pagina: 3 } },
