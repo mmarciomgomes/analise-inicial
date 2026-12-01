@@ -56,7 +56,13 @@ export async function executar(ctx) {
     if (novas.length) {
       await ctx.salvar({}, { $push: { avisos: { em: new Date(), texto: `Novas preliminares após a aprovação: ${novas.map((n) => n.preliminar).join(', ')}.` } } });
     }
-    return { reprocessada: true, novasPreliminares: novas.length };
+    // a releitura deixou o estado em DILIGENCIAS: volta ao ponto em que a esteira parou depois da aprovação;
+    // se ela nunca chegou lá (ex.: subsídios falharam), gera o rascunho de subsídios de novo
+    const PARADAS = [E.ESTADOS.SUBSIDIOS_RASCUNHO, E.ESTADOS.AGUARDANDO_SUBSIDIOS, E.ESTADOS.AGUARDANDO_REVISAO_PARECER, E.ESTADOS.MINUTA_PRONTA];
+    const parada = [...(analise.historico || [])].reverse().find((h) => PARADAS.includes(h.estado));
+    if (parada) await ctx.estado(parada.estado);
+    else await E.enfileirar(db, { codigoEscritorio: processo.codigoEscritorio, idProcesso: processo._id, etapa: 'subsidios', payload: { acao: 'rascunho' }, prioridade: 2 });
+    return { reprocessada: true, novasPreliminares: novas.length, estado: parada?.estado || 'subsidios' };
   }
 
   const automatico = config.revisao?.modo === 'automatico' && !decisao.precisaRevisao.obrigatoria;

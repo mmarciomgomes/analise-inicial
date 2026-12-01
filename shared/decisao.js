@@ -149,7 +149,7 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
   }
   const tiposPedido = (ficha?.pedidos || []).map((p) => p?.tipo);
   // Ação só de negativação (exclusão, inexigibilidade do débito negativado, dano moral): a principal é a negativação;
-  // "desconhecer o débito" não a torna fraude (feedback COMJUR).
+  // "desconhecer o débito" não a torna fraude (feedback dos usuários).
   const soNegativacao = !soExibicao && tiposPedido.includes('exclusao_negativacao')
     && tiposPedido.every((t) => ['exclusao_negativacao', 'declaratoria_inexistencia', 'dano_moral', 'exibicao_documentos', 'tutela_urgencia', 'acessorio'].includes(t));
   if (soNegativacao) {
