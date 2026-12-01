@@ -103,7 +103,11 @@ export const schemaFicha = {
       items: {
         type: 'object',
         properties: {
-          tipo: { type: 'string', enum: ['declaratoria_inexistencia', 'repeticao_indebito', 'repeticao_em_dobro', 'dano_moral', 'revisao_juros', 'exibicao_documentos', 'cancelamento_debito_automatico', 'cancelamento_contrato', 'repactuacao', 'exclusao_negativacao', 'tutela_urgencia', 'outro'] },
+          tipo: {
+            type: 'string',
+            enum: ['declaratoria_inexistencia', 'repeticao_indebito', 'repeticao_em_dobro', 'dano_moral', 'revisao_juros', 'exibicao_documentos', 'cancelamento_debito_automatico', 'cancelamento_contrato', 'repactuacao', 'exclusao_negativacao', 'tutela_urgencia', 'acessorio', 'outro'],
+            description: 'exibicao_documentos inclui produção antecipada de prova documental e qualquer pedido para a ré apresentar/juntar contratos, extratos ou registros. acessorio = gratuidade, custas/honorários, inversão do ônus da prova, citação, audiência, juízo 100% digital e afins. outro = pedido de mérito fora da lista.',
+          },
           valor: { type: ['number', 'null'] },
           descricao: { type: ['string', 'null'] },
           pagina: { type: ['integer', 'null'] },

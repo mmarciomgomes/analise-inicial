@@ -287,12 +287,6 @@ export async function executar(ctx) {
       const r = await outrasAcoesNoDjen(ctx, nomeAutor);
       doDjen = r.lista;
       djenParte = { estado: r.semResultado ? 'sem_resultado' : 'concluido', nomeBuscado: nomeAutor, processos: doDjen.length, truncado: r.truncado, inconclusivo: r.inconclusivo, em: new Date() };
-      if (doDjen.length) {
-        alertas.push({
-          nivel: 'atencao', regra: 'djen',
-          texto: `DJEN: ${doDjen.length} processo(s) encontrados pelo NOME "${nomeAutor}" (a API não busca por CPF): pode haver homônimo. Confira o CPF antes de tratar como conexão, litispendência ou coisa julgada.`,
-        });
-      }
       if (doDjen.length && (r.truncado || r.inconclusivo)) alertas.push({ nivel: 'info', regra: 'djen', texto: 'DJEN: a parte tem muitas comunicações (a API limita a 10.000 e a busca foi cortada); a lista de processos pode estar incompleta.' });
     } catch (e) {
       djenParte = { estado: 'erro', erro: String(e.message).slice(0, 300), em: new Date() };
@@ -302,6 +296,16 @@ export async function executar(ctx) {
 
   const outras = juntarOutrasAcoes(interna.processos, doDjen);
   const relacoes = await enquadrarRelacoes(ctx, outras);
+  // achado só pelo NOME (sem CPF na API) só merece atenção se virou conexão/litispendência/coisa julgada: aí pode ser homônimo
+  const soPeloNome = [...relacoes.conexao, ...relacoes.litispendencia, ...relacoes.coisaJulgada].filter((r) => r.origem === 'djen');
+  if (soPeloNome.length) {
+    alertas.push({
+      nivel: 'atencao', regra: 'djen',
+      texto: `DJEN: ${soPeloNome.map((r) => r.numero).join(', ')} foi(ram) achado(s) só pelo NOME "${nomeAutor}" (a API não busca por CPF) e enquadrado(s) como conexão, litispendência ou coisa julgada: confira o CPF, pode ser homônimo.`,
+    });
+  } else if (doDjen.length) {
+    alertas.push({ nivel: 'info', regra: 'djen', texto: `DJEN: ${doDjen.length} processo(s) com o nome "${nomeAutor}"; nenhum com relação com esta ação.` });
+  }
   const pior = advogados.find((p) => p.faixa === 'ofensor') || advogados.find((p) => p.faixa === 'atencao') || advogados[0] || null;
   const diligencias = {
     cpfHash: cpf ? U.hashCurto(cpf) : null,

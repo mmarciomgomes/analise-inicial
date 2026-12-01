@@ -57,7 +57,8 @@ async function processarJob(job) {
       await E.concluirJob(db, job, { pulado: e.message });
       return;
     }
-    const final = await E.falharJob(db, job, e);
+    // erro definitivo (ex.: sem petição inicial): repetir não resolve, vai direto para ERRO
+    const final = await E.falharJob(db, e.definitivo ? { ...job, attempts: job.maxAttempts || 4 } : job, e);
     log(`ERRO ${job.etapa} ${job.idProcesso} (tentativa ${job.attempts}${final ? ', final' : ''}):`, e.message);
     if (final && job.idProcesso) {
       await E.setEstado(db, job.idProcesso, E.ESTADOS.ERRO, { erroEtapa: job.etapa, erro: String(e.message).slice(0, 500) }).catch(() => {});

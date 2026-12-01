@@ -136,6 +136,17 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
     }
     base.teses.push({ tese: t.tese, papel: t.papel === 'subsidiaria' ? 'subsidiaria' : 'principal', motivo: t.motivo || 'Sugerida pela leitura da inicial', confianca: t.confianca ?? null, regra: 'llm' });
   }
+  // Ação só de exibição/produção antecipada de prova: a negativa da contratação narrada é contexto, não pedido.
+  // Sem pedido de mérito (declaratória, repetição, dano moral...), tese de mérito subsidiária (ex.: fraude) não entra.
+  const soExibicao = base.teses.some((t) => t.papel === 'principal' && /^exibicao\./.test(t.tese))
+    && !(ficha?.pedidos || []).some((p) => !['exibicao_documentos', 'acessorio', 'tutela_urgencia'].includes(p?.tipo));
+  if (soExibicao) {
+    const fora = base.teses.filter((t) => t.papel === 'subsidiaria' && !/^exibicao\./.test(t.tese));
+    if (fora.length) {
+      base.teses = base.teses.filter((t) => !fora.includes(t));
+      base.alertas.push({ nivel: 'info', regra: 'so-exibicao', texto: `Ação só de exibição (sem pedido de mérito): tese(s) subsidiária(s) ${fora.map((t) => nomeTese(pacote, t.tese)).join(', ')} descartada(s).` });
+    }
+  }
   let dec = executarRegras(pacote?.regras, fatos, 'triagem', base);
   dec = consolidarTeses(dec, pacote);
 

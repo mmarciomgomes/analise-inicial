@@ -45,9 +45,14 @@ export async function executar(ctx) {
   }
   const segmentos = await classificarDocumentos(ctx, textos);
   if (!segmentos.some((s) => s.tipo === 'peticao_inicial')) {
-    // sem inicial identificada: usa o maior documento como inicial (um print de 1 página não é a inicial) e avisa
-    const t = textos.filter((x) => x.paginas.length).sort((a, b) => b.paginas.length - a.paginas.length)[0];
-    if (t) segmentos.unshift({ docId: t.docId, paginaInicial: 1, paginaFinal: Math.min(t.paginas.length, 60), tipo: 'peticao_inicial', descricao: 'assumido (não identificado)' });
+    // sem inicial identificada: usa o maior documento como inicial (um print de 1 página não é a inicial) e avisa.
+    // Só documento sem peça reconhecida (tudo "outro"): log de WhatsApp, contrato ou SCR não viram "inicial".
+    const reconhecido = new Set(segmentos.filter((s) => s.tipo !== 'outro').map((s) => s.docId));
+    const t = textos.filter((x) => x.paginas.length && !reconhecido.has(x.docId)).sort((a, b) => b.paginas.length - a.paginas.length)[0];
+    if (!t || t.paginas.length < 3) {
+      throw Object.assign(new Error('Petição inicial não encontrada entre os documentos do processo: anexe a inicial (ou os autos) e reprocesse.'), { definitivo: true });
+    }
+    segmentos.unshift({ docId: t.docId, paginaInicial: 1, paginaFinal: Math.min(t.paginas.length, 60), tipo: 'peticao_inicial', descricao: 'assumido (não identificado)' });
   }
   await ctx.salvar({ ingestao: { documentos: metas, segmentos, em: new Date() } });
   await E.enfileirar(db, { codigoEscritorio: processo.codigoEscritorio, idProcesso: processo._id, etapa: 'extracao', prioridade: 3 });
