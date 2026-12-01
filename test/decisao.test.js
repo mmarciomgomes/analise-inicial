@@ -54,6 +54,61 @@ test('conexão puxa abuso e gratuidade (1.2 a 1.4); captador por score', () => {
   for (const p of ['conexao', 'abuso_direito_demandar', 'revogacao_gratuidade', 'advogado_captador']) assert.ok(ids.includes(p), p);
 });
 
+test('captador: faixa atenção só alerta; preliminar só para ofensor/lista', () => {
+  const dec = D.decidirTriagem({
+    pacote, ficha: fichaBase(),
+    triagemLLM: { produto: 'consignado', teses: [{ tese: 'desconto.padrao', confianca: 0.95 }] },
+    diligencias: { advogado: { faixa: 'atencao' } }, hoje: HOJE,
+  });
+  assert.ok(!dec.preliminares.some((p) => p.preliminar === 'advogado_captador'));
+  assert.ok(dec.alertas.some((a) => a.regra === 'captador-indicios'));
+});
+
+test('ação só de exibição: fraude subsidiária é descartada; com pedido de mérito, fica', () => {
+  const triagemLLM = { produto: 'consignado', teses: [{ tese: 'exibicao.banco', papel: 'principal', confianca: 0.95 }, { tese: 'fraude', papel: 'subsidiaria', confianca: 0.9 }] };
+  const so = D.decidirTriagem({ pacote, ficha: fichaBase({ pedidos: [{ tipo: 'exibicao_documentos' }, { tipo: 'acessorio' }] }), triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.ok(!so.teses.some((t) => t.tese === 'fraude'));
+  assert.ok(so.alertas.some((a) => a.regra === 'so-exibicao'));
+  const comMerito = D.decidirTriagem({ pacote, ficha: fichaBase({ pedidos: [{ tipo: 'exibicao_documentos' }, { tipo: 'declaratoria_inexistencia' }] }), triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.ok(comMerito.teses.some((t) => t.tese === 'fraude'));
+});
+
+test('sem reconhecer a contratação e pedindo nulidade: principal vira fraude; com contrato admitido, não', () => {
+  const pedidos = [{ tipo: 'declaratoria_inexistencia' }, { tipo: 'repeticao_em_dobro' }, { tipo: 'cancelamento_debito_automatico' }];
+  const ficha = fichaBase({ poloPassivo: [{ nome: 'CREFISA S/A CFI', cnpj: '60.779.196/0001-96' }], pedidos });
+  const teses = [{ tese: 'cancelamento_contrato', papel: 'principal', confianca: 0.8 }, { tese: 'desconto.conta', papel: 'principal', confianca: 0.8 }];
+  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM: { produto: 'pessoal', respostas: { reconheceContratacao: 'nao_informado' }, teses }, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(dec.teses.filter((t) => t.papel === 'principal').map((t) => t.tese), ['fraude']);
+  assert.ok(!dec.teses.some((t) => t.tese === 'cancelamento_contrato'));
+  assert.ok(dec.teses.some((t) => t.tese === 'desconto.conta' && t.papel === 'subsidiaria'));
+  const admitido = D.decidirTriagem({ pacote, ficha, triagemLLM: { produto: 'pessoal', respostas: { reconheceContratacao: 'sim' }, teses: [{ tese: 'cancelamento_contrato', papel: 'principal', confianca: 0.8 }] }, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(admitido.teses.map((t) => t.tese), ['cancelamento_contrato']);
+});
+
+test('ação só de negativação: fraude sai e a negativação fica principal (4.3)', () => {
+  const ficha = fichaBase({ pedidos: [{ tipo: 'declaratoria_inexistencia' }, { tipo: 'exclusao_negativacao' }, { tipo: 'dano_moral' }, { tipo: 'acessorio' }] });
+  const triagemLLM = { produto: 'pessoal', respostas: { reconheceContratacao: 'nao' }, teses: [{ tese: 'fraude', papel: 'principal', confianca: 0.83 }, { tese: 'negativacao.orgaos', papel: 'subsidiaria', confianca: 0.99 }] };
+  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(dec.teses.map((t) => `${t.tese}/${t.papel}`), ['negativacao.orgaos/principal']);
+  assert.ok(dec.alertas.some((a) => a.regra === 'so-negativacao'));
+  // com repetição de descontos não é só negativação: fraude fica
+  const comDesconto = D.decidirTriagem({ pacote, ficha: fichaBase({ pedidos: [...ficha.pedidos, { tipo: 'repeticao_em_dobro' }] }), triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.ok(comDesconto.teses.some((t) => t.tese === 'fraude' && t.papel === 'principal'));
+});
+
+test('mero pagador: Banco Crefisa no polo só por pagar o benefício, em empréstimo pessoal (10)', () => {
+  const ficha = fichaBase({
+    autor: { nome: 'JOÃO', recebeBeneficioPeloBancoCrefisa: { valor: true, pagina: 3 } },
+    poloPassivo: [{ nome: 'CREFISA S.A. CRÉDITO, FINANCIAMENTO E INVESTIMENTOS' }, { nome: 'BANCO CREFISA S.A.', cnpj: '61.033.106/0001-86' }],
+  });
+  const triagemLLM = { produto: 'pessoal', teses: [{ tese: 'fraude', papel: 'principal', confianca: 0.9 }] };
+  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.ok(dec.teses.some((t) => t.tese === 'mero_pagador'));
+  assert.ok(dec.teses.some((t) => t.tese === 'fraude' && t.papel === 'principal'));
+  const soCfi = D.decidirTriagem({ pacote, ficha: { ...ficha, poloPassivo: [ficha.poloPassivo[0]] }, triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.ok(!soCfi.teses.some((t) => t.tese === 'mero_pagador'));
+});
+
 test('fraude e revisional não ficam principais juntas (cap. 15)', () => {
   const dec = D.decidirTriagem({ pacote, ficha: fichaBase(), triagemLLM: { produto: 'consignado', teses: [{ tese: 'revisional.consignado', confianca: 0.8 }, { tese: 'fraude', confianca: 0.9 }] }, diligencias: {}, hoje: HOJE });
   const principais = dec.teses.filter((t) => t.papel === 'principal').map((t) => t.tese);

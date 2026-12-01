@@ -147,6 +147,30 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
       base.alertas.push({ nivel: 'info', regra: 'so-exibicao', texto: `Ação só de exibição (sem pedido de mérito): tese(s) subsidiária(s) ${fora.map((t) => nomeTese(pacote, t.tese)).join(', ')} descartada(s).` });
     }
   }
+  const tiposPedido = (ficha?.pedidos || []).map((p) => p?.tipo);
+  // Ação só de negativação (exclusão, inexigibilidade do débito negativado, dano moral): a principal é a negativação;
+  // "desconhecer o débito" não a torna fraude (feedback COMJUR).
+  const soNegativacao = !soExibicao && tiposPedido.includes('exclusao_negativacao')
+    && tiposPedido.every((t) => ['exclusao_negativacao', 'declaratoria_inexistencia', 'dano_moral', 'exibicao_documentos', 'tutela_urgencia', 'acessorio'].includes(t));
+  if (soNegativacao) {
+    const fraudes = base.teses.filter((t) => /^fraude(\.|$)/.test(t.tese));
+    base.teses = base.teses.filter((t) => !fraudes.includes(t));
+    const neg = base.teses.filter((t) => /^negativacao\./.test(t.tese));
+    if (neg.length) neg.forEach((t) => { t.papel = 'principal'; });
+    else base.teses.push({ tese: 'negativacao.orgaos', papel: 'principal', motivo: 'Ação sobre a inscrição em cadastro restritivo (Manual 4.3).', confianca: null, regra: 'so-negativacao' });
+    if (fraudes.length) base.alertas.push({ nivel: 'info', regra: 'so-negativacao', texto: 'Ação só de negativação: fraude descartada; a defesa é a legitimidade da inscrição (Manual 4).' });
+  }
+  // Sem reconhecer a contratação e pedindo a nulidade/inexistência do contrato, a principal é fraude (Manual cap. 15).
+  // Cancelamento de contrato pressupõe contrato admitido (Manual 7); as demais principais viram subsidiárias.
+  const reconhece = triagemLLM?.respostas?.reconheceContratacao;
+  const semReconhecer = ['nao', 'nao_informado'].includes(reconhece) && tiposPedido.includes('declaratoria_inexistencia');
+  if (!soExibicao && !soNegativacao && semReconhecer && !base.teses.some((t) => /^(fraude|revisional|nao_cliente|mero_pagador|desconto\.estorno|cheque_especial|superendividamento)(\.|$)/.test(t.tese) && t.papel === 'principal')) {
+    const antes = base.teses.filter((t) => t.papel === 'principal').map((t) => t.tese);
+    base.teses = base.teses.filter((t) => t.tese !== 'cancelamento_contrato' && !/^fraude(\.|$)/.test(t.tese));
+    base.teses.forEach((t) => { if (t.papel === 'principal') t.papel = 'subsidiaria'; });
+    base.teses.unshift({ tese: 'fraude', papel: 'principal', motivo: 'A parte não reconhece a contratação e pede a nulidade/inexistência do contrato (Manual cap. 15).', confianca: null, regra: 'fraude-sem-reconhecimento' });
+    base.alertas.push({ nivel: 'atencao', regra: 'fraude-sem-reconhecimento', texto: `Contratação não reconhecida (${reconhece === 'nao' ? 'negada' : 'não admitida'}) com pedido de nulidade/inexistência: tese principal ajustada para fraude${antes.length ? ` (antes: ${antes.map((t) => nomeTese(pacote, t)).join(', ')})` : ''}.` });
+  }
   let dec = executarRegras(pacote?.regras, fatos, 'triagem', base);
   dec = consolidarTeses(dec, pacote);
 
