@@ -48,6 +48,17 @@ export async function executar(ctx) {
     nome: 'registrar_ficha', descricao: 'Registra a Ficha da Inicial', schema: schemaFicha, registrarUso: ctx.registrarUso,
   });
 
+  // a leitura não casou o contrato, mas o cliente mandou documentos de um contrato só e a inicial narra um só: é ele
+  // (o nº vem no nome dos arquivos: "508020340716_NOME_Resumo_Operacoes...", "_DCTO_ContratoAnexo_508020340716_...")
+  if (!ficha.contratoIdentificado?.numero && (ficha.contratos || []).length <= 1) {
+    const numeros = new Set();
+    for (const nome of nomeDoc.values()) {
+      if (!reCliente?.test(nome)) continue;
+      for (const m of nome.matchAll(/(?<!\d)(\d{10,12})(?!\d)/g)) numeros.add(m[1]);
+    }
+    if (numeros.size === 1) ficha.contratoIdentificado = { numero: [...numeros][0], criterio: 'único contrato nos documentos do cliente', doc: null, pagina: null };
+  }
+
   // CPF: confere com o cadastro e valida dígitos
   const cpfFicha = U.soDigitos(ficha?.autor?.cpf?.valor);
   const cpfCadastro = U.cpfDoTexto(processo.extraFields?.documentoOutraParte);
