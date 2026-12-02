@@ -220,10 +220,16 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
   // número de verdade tem 6+ dígitos ("nº 01" é ordinal da inicial, não contrato)
   const troca = pacote?.subsidioDoContratoDiscutido;
   const numeroValido = (n) => soDigitos(n).length >= 6;
-  const numeroDiscutido = [fatos.ficha?.contratoIdentificado?.numero, ...(fatos.ficha?.contratos || []).map((c) => c?.numero)].find(numeroValido);
-  if (troca?.padrao && troca?.texto && numeroDiscutido) {
+  // sem contrato identificado: os contratos dos documentos do cliente (superendividamento, vários empréstimos) ou,
+  // na falta deles, o único número citado na inicial (vários números costumam ser de outros bancos)
+  const citados = [...new Set((fatos.ficha?.contratos || []).map((c) => c?.numero).filter(numeroValido))];
+  const doCliente = (fatos.ficha?.contratosDoCliente || []).filter(numeroValido);
+  const numerosDiscutidos = numeroValido(fatos.ficha?.contratoIdentificado?.numero) ? [fatos.ficha.contratoIdentificado.numero]
+    : doCliente.length ? doCliente : citados.length === 1 ? citados : [];
+  if (troca?.padrao && troca?.texto && numerosDiscutidos.length) {
     const re = new RegExp(troca.padrao, 'i');
-    for (const x of daMatriz) if (re.test(x.item)) x.item = troca.texto.replace(/\{numero\}/g, numeroDiscutido);
+    const texto = numerosDiscutidos.length > 1 && troca.textoVarios ? troca.textoVarios : troca.texto;
+    for (const x of daMatriz) if (re.test(x.item)) x.item = texto.replace(/\{numero\}/g, numerosDiscutidos.join(', '));
   }
   dec.subsidiosSolicitar = dec.aguardarDespacho ? daMatriz.filter((x) => x.origem === '*') : daMatriz;
 

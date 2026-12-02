@@ -126,6 +126,26 @@ test('desconto padrão: cancelamento do débito automático sai; pedido expresso
   assert.deepEqual(soDebito.teses.map((t) => t.tese), ['cancelamento_debito']);
 });
 
+test('contrato de outra instituição: mero pagador/portabilidade ficam e fraude sai (10)', () => {
+  const triagemLLM = { produto: 'consignado', respostas: { reconheceContratacao: 'parcial' }, teses: [{ tese: 'fraude', papel: 'principal' }, { tese: 'portabilidade_beneficio', papel: 'subsidiaria' }, { tese: 'mero_pagador', papel: 'subsidiaria' }] };
+  const dec = D.decidirTriagem({ pacote, ficha: fichaBase({ pedidos: [{ tipo: 'declaratoria_inexistencia' }] }), triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(dec.teses.map((t) => `${t.tese}/${t.papel}`).sort(), ['mero_pagador/principal', 'portabilidade_beneficio/principal']);
+});
+
+test('negativação de débito desconhecido no Juizado: incompetência; reconhecendo o contrato, não', () => {
+  const ficha = fichaBase({ processo: { juizo: 'Juizado Especial Cível' }, pedidos: [{ tipo: 'exclusao_negativacao' }, { tipo: 'dano_moral' }] });
+  const neg = (r) => ({ produto: 'pessoal', respostas: { reconheceContratacao: r }, teses: [{ tese: 'negativacao.orgaos', papel: 'principal' }] });
+  assert.ok(D.decidirTriagem({ pacote, ficha, triagemLLM: neg('nao'), diligencias: {}, hoje: HOJE }).preliminares.some((p) => p.preliminar === 'incompetencia_juizado'));
+  assert.ok(!D.decidirTriagem({ pacote, ficha, triagemLLM: neg('sim'), diligencias: {}, hoje: HOJE }).preliminares.some((p) => p.preliminar === 'incompetencia_juizado'));
+});
+
+test('telas do SAG: vários contratos do cliente sem identificado listam todos; números só da inicial, só se único', () => {
+  const tela = (ficha) => D.decidirTriagem({ pacote, ficha, triagemLLM: { produto: 'pessoal', teses: [{ tese: 'superendividamento', papel: 'principal' }] }, diligencias: {}, hoje: HOJE })
+    .subsidiosSolicitar.map((s) => s.item).find((i) => /SAG/.test(i));
+  assert.match(tela(fichaBase({ contratos: [{ numero: '524286827', produto: 'consignado' }, { numero: '559849137', produto: 'pessoal' }], contratosDoCliente: ['041220033160', '041220033531'] })), /contratos nº 041220033160, 041220033531/);
+  assert.match(tela(fichaBase({ contratos: [{ numero: '524286827', produto: 'consignado' }, { numero: '559849137', produto: 'pessoal' }] })), /todos os contratos/);
+});
+
 test('fraude no Juizado Especial: preliminar de incompetência; fora do juizado ou sem fraude, não', () => {
   const capaJec = { capa: { tipoProcedimento: 'Procedimento do Juizado Especial Cível' } };
   const fraude = { produto: 'pessoal', teses: [{ tese: 'fraude', papel: 'principal', confianca: 0.9 }] };

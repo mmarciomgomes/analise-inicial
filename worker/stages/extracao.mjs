@@ -48,16 +48,16 @@ export async function executar(ctx) {
     nome: 'registrar_ficha', descricao: 'Registra a Ficha da Inicial', schema: schemaFicha(ctx.pacote), registrarUso: ctx.registrarUso,
   });
 
-  // a leitura não casou o contrato, mas o cliente mandou documentos de um contrato só e a inicial narra um só: é ele
-  // (o nº vem no nome dos arquivos: "508020340716_NOME_Resumo_Operacoes...", "_DCTO_ContratoAnexo_508020340716_...")
-  if (!ficha.contratoIdentificado?.numero && (ficha.contratos || []).length <= 1) {
-    const numeros = new Set();
-    for (const nome of nomeDoc.values()) {
-      if (!reCliente?.test(nome)) continue;
-      for (const m of nome.matchAll(/(?<!\d)(\d{10,12})(?!\d)/g)) numeros.add(m[1]);
-    }
-    if (numeros.size === 1) ficha.contratoIdentificado = { numero: [...numeros][0], criterio: 'único contrato nos documentos do cliente', doc: null, pagina: null };
+  // contratos dos documentos do cliente (o nº vem no nome dos arquivos: "508020340716_NOME_Resumo_Operacoes...",
+  // "_DCTO_ContratoAnexo_508020340716_..."). Se a leitura não casou o contrato e o cliente só tem um, é ele: os números
+  // que a inicial cita sem casar costumam ser de outros bancos. Com vários, o pedido de telas lista todos.
+  const numeros = new Set();
+  for (const nome of nomeDoc.values()) {
+    if (!reCliente?.test(nome)) continue;
+    for (const m of nome.matchAll(/(?<!\d)(\d{10,12})(?!\d)/g)) numeros.add(m[1]);
   }
+  ficha.contratosDoCliente = [...numeros];
+  if (!ficha.contratoIdentificado?.numero && numeros.size === 1) ficha.contratoIdentificado = { numero: [...numeros][0], criterio: 'único contrato nos documentos do cliente', doc: null, pagina: null };
 
   // CPF: confere com o cadastro e valida dígitos
   const cpfFicha = U.soDigitos(ficha?.autor?.cpf?.valor);
