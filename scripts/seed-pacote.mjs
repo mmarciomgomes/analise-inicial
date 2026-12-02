@@ -6,6 +6,9 @@
 // Pacote + ligar para um escritório e um ou mais clientes (modo assistido, todos os módulos):
 //   node scripts/seed-pacote.mjs pacotes/crefisa-2026.2.json --escritorio <id> --cliente <id> [--cliente <id2>] [--modo sombra|assistido|automatico]
 //
+// Pacote só daquele escritório (sobrepõe o global de mesma chave; ex.: outro escritório com manual próprio do mesmo cliente):
+//   node scripts/seed-pacote.mjs pacotes/x.json --escritorio <id> --pacote-do-escritorio
+//
 // Para desligar tudo de um escritório: db.escritorios.updateOne({_id}, {$set:{"funcao.analiseInicial": false}})
 import 'dotenv/config';
 import fs from 'node:fs';
@@ -23,6 +26,8 @@ const pega = (flag) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []))
 const escritorio = pega('--escritorio')[0];
 const clientes = pega('--cliente');
 const modo = pega('--modo')[0] || 'assistido';
+const doEscritorio = args.includes('--pacote-do-escritorio');
+if (doEscritorio && !escritorio) { console.error('--pacote-do-escritorio exige --escritorio <id>'); process.exit(1); }
 
 const pacote = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
 delete pacote._comentario;
@@ -36,12 +41,13 @@ await client.connect();
 const db = client.db(process.env.DB_NAME);
 await E.garantirIndices(db);
 
+const dono = doEscritorio ? new ObjectId(escritorio) : null;
 await db.collection('pacotesAnalise').updateOne(
-  { chave: pacote.chave, codigoEscritorio: null },
-  { $set: { ...pacote, codigoEscritorio: null, atualizadoEm: new Date() }, $inc: { revisao: 1 } },
+  { chave: pacote.chave, codigoEscritorio: dono },
+  { $set: { ...pacote, codigoEscritorio: dono, atualizadoEm: new Date() }, $inc: { revisao: 1 } },
   { upsert: true },
 );
-console.log(`pacote ${pacote.chave} instalado (${pacote.regras.length} regras, ${pacote.taxonomia.teses.length} teses)`);
+console.log(`pacote ${pacote.chave} instalado${dono ? ` só para o escritório ${escritorio}` : ''} (${pacote.regras.length} regras, ${pacote.taxonomia.teses.length} teses, ${(pacote.politicasTriagem || []).length} políticas)`);
 
 if (escritorio) {
   const ce = new ObjectId(escritorio);

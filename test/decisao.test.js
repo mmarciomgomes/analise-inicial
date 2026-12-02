@@ -135,6 +135,25 @@ test('contrato identificado: telas do SAG só desse contrato', () => {
   assert.ok(!itens.some((i) => /todos os contratos/.test(i)));
 });
 
+test('outro cliente: pacote sem políticas nem troca de subsídio não sofre os ajustes da Crefisa', () => {
+  const outro = { ...pacote, politicasTriagem: [], subsidioDoContratoDiscutido: null };
+  const triagemLLM = { produto: 'pessoal', respostas: { reconheceContratacao: 'nao_informado' }, teses: [{ tese: 'desconto.conta', papel: 'principal' }, { tese: 'cancelamento_debito', papel: 'subsidiaria' }] };
+  const ficha = fichaBase({ pedidos: [{ tipo: 'declaratoria_inexistencia' }], contratoIdentificado: { numero: '516120246023', criterio: 'x' } });
+  const dec = D.decidirTriagem({ pacote: outro, ficha, triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(dec.teses.map((t) => t.tese).sort(), ['cancelamento_debito', 'desconto.conta']);
+  assert.ok(dec.subsidiosSolicitar.some((x) => /todos os contratos/.test(x.item)));
+  // com as políticas do pacote da Crefisa, a mesma leitura vira fraude
+  const crefisa = D.decidirTriagem({ pacote, ficha, triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.equal(crefisa.teses.find((t) => t.papel === 'principal')?.tese, 'fraude');
+});
+
+test('campo do benefício: nome genérico e o antigo (fichas já gravadas) valem', () => {
+  const polo = [{ nome: 'CREFISA S.A. CRÉDITO, FINANCIAMENTO E INVESTIMENTOS' }, { nome: 'BANCO CREFISA S.A.', cnpj: '61.033.106/0001-86' }];
+  const triagemLLM = { produto: 'pessoal', teses: [{ tese: 'fraude', papel: 'principal', confianca: 0.9 }] };
+  const novo = D.decidirTriagem({ pacote, ficha: fichaBase({ autor: { nome: 'X', recebeBeneficioPorEmpresaDoCliente: { valor: true } }, poloPassivo: polo }), triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.ok(novo.teses.some((t) => t.tese === 'mero_pagador'));
+});
+
 test('mero pagador: Banco Crefisa no polo só por pagar o benefício, em empréstimo pessoal (10)', () => {
   const ficha = fichaBase({
     autor: { nome: 'JOÃO', recebeBeneficioPeloBancoCrefisa: { valor: true, pagina: 3 } },

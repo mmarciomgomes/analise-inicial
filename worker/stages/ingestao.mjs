@@ -17,7 +17,7 @@ export async function classificarDocumentos(ctx, textos) {
       const { dados } = await chamarEstruturado({
         sistema: ctx.pacote.prompts?.classificacao || 'Classifique as páginas do documento em peças.',
         usuario: `Documento docId=${t.docId} ("${t.nome}"), páginas ${lote[0].pagina} a ${lote.at(-1).pagina}.\nCada linha traz o início do texto da página. Agrupe páginas consecutivas da mesma peça e diga o tipo.\nToda página deve pertencer a um segmento.\n\n${listagem}`,
-        nome: 'registrar_segmentos', descricao: 'Registra os segmentos (peças) do documento', schema: schemaClassificacao,
+        nome: 'registrar_segmentos', descricao: 'Registra os segmentos (peças) do documento', schema: schemaClassificacao(ctx.pacote),
         registrarUso: ctx.registrarUso,
       });
       for (const s of dados.segmentos) {

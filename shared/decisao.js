@@ -107,19 +107,79 @@ function subsidiosDaMatriz(pacote, teses) {
 
 function montarFatos({ pacote, ficha, triagemLLM, diligencias, sag, contrato, decisaoJudicial, hoje }) {
   const fichaP = fichaPlana(ficha || {});
+  // fichas antigas: o campo do benefício tinha o nome da empresa (recebeBeneficioPeloBancoCrefisa)
+  if (fichaP.autor && fichaP.autor.recebeBeneficioPorEmpresaDoCliente == null && fichaP.autor.recebeBeneficioPeloBancoCrefisa != null) {
+    fichaP.autor.recebeBeneficioPorEmpresaDoCliente = fichaP.autor.recebeBeneficioPeloBancoCrefisa;
+  }
   return {
     hoje: hojeISO(hoje),
     ficha: fichaP,
     triagemLLM: triagemLLM || {},
     diligencias: diligencias || {},
     produto: derivarProduto(fichaP, triagemLLM),
-    // réus do grupo = os da inicial + os que o tribunal cadastrou (Manual 1.7: "cadastramento no portal do tribunal")
+    // réus do grupo = os da inicial + os que o tribunal cadastrou (o tribunal também cadastra réus)
     poloEmpresas: Array.from(new Set([...empresasNoPolo(fichaP, pacote), ...empresasNoTexto(diligencias?.capa?.poloPassivo, pacote)])),
     poloEmpresasTribunal: empresasNoTexto(diligencias?.capa?.poloPassivo, pacote),
     sag: sag || {},
     contrato: contrato || {},
     decisaoJudicial: decisaoJudicial || {},
   };
+}
+
+// tese casa um prefixo da taxonomia: "exibicao" casa "exibicao.pessoal"; "desconto.conta" só ela (e filhas)
+const casaPrefixo = (tese, prefixos) => (prefixos || []).some((p) => tese === p || String(tese).startsWith(`${p}.`));
+
+/**
+ * Políticas de enquadramento do pacote (pacote.politicasTriagem), aplicadas em ordem sobre as teses da leitura.
+ * Cada política: { id, quando: {...}, acoes: {...}, alerta: { nivel, texto, seMudou } }.
+ *   quando: pedidosSomente[] (todos os pedidos estão na lista), pedidosIncluem[] (todos presentes), principalEm[] /
+ *           semPrincipalEm[] (prefixos de tese principal), reconhecimentoEm[] (resposta "reconhece a contratação"),
+ *           excetoSeAplicada[] (ids de políticas que, se aplicadas, impedem esta)
+ *   acoes:  remover { prefixos?, papel?, excetoPrefixos? }, manterSomente[], promover[] (viram principal),
+ *           rebaixarPrincipais (todas as principais viram subsidiárias), garantir { tese, papel, motivo, sePrefixoAusente?, inicio? }
+ *   texto do alerta aceita {removidas} e {antes}.
+ */
+function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null } = {}) {
+  const aplicadas = new Set();
+  const principais = () => base.teses.filter((t) => t.papel === 'principal');
+  for (const pol of pacote?.politicasTriagem || []) {
+    const q = pol.quando || {};
+    if (q.excetoSeAplicada?.some((id) => aplicadas.has(id))) continue;
+    if (q.pedidosSomente && !pedidos.every((t) => q.pedidosSomente.includes(t))) continue;
+    if (q.pedidosIncluem && !q.pedidosIncluem.every((t) => pedidos.includes(t))) continue;
+    if (q.principalEm && !principais().some((t) => casaPrefixo(t.tese, q.principalEm))) continue;
+    if (q.semPrincipalEm && principais().some((t) => casaPrefixo(t.tese, q.semPrincipalEm))) continue;
+    if (q.reconhecimentoEm && !q.reconhecimentoEm.includes(reconhece)) continue;
+    aplicadas.add(pol.id);
+
+    const a = pol.acoes || {};
+    const antes = principais().map((t) => t.tese);
+    const removidas = [];
+    const tirar = (fn) => { base.teses = base.teses.filter((t) => { const sai = fn(t); if (sai) removidas.push(t.tese); return !sai; }); };
+    if (a.remover) {
+      const r = a.remover;
+      tirar((t) => (!r.prefixos || casaPrefixo(t.tese, r.prefixos)) && (!r.papel || t.papel === r.papel) && !casaPrefixo(t.tese, r.excetoPrefixos));
+    }
+    if (a.manterSomente) tirar((t) => !casaPrefixo(t.tese, a.manterSomente));
+    if (a.rebaixarPrincipais) base.teses.forEach((t) => { if (t.papel === 'principal') t.papel = 'subsidiaria'; });
+    if (a.promover) base.teses.forEach((t) => { if (casaPrefixo(t.tese, a.promover)) t.papel = 'principal'; });
+    const g = a.garantir;
+    if (g?.tese && !(g.sePrefixoAusente ? base.teses.some((t) => casaPrefixo(t.tese, [g.sePrefixoAusente])) : base.teses.some((t) => t.tese === g.tese))) {
+      const nova = { tese: g.tese, papel: g.papel || 'principal', motivo: g.motivo || pol.descricao || pol.id, confianca: null, regra: pol.id };
+      if (g.inicio) base.teses.unshift(nova); else base.teses.push(nova);
+    }
+
+    const mudou = removidas.length > 0 || antes.join() !== principais().map((t) => t.tese).join();
+    if (pol.alerta?.texto && (!pol.alerta.seMudou || mudou)) {
+      base.alertas.push({
+        nivel: pol.alerta.nivel || 'info', regra: pol.id,
+        texto: pol.alerta.texto
+          .replace(/\{removidas\}/g, removidas.map((t) => nomeTese(pacote, t)).join(', ') || '—')
+          .replace(/\{antes\}/g, antes.map((t) => nomeTese(pacote, t)).join(', ') || '—'),
+      });
+    }
+  }
+  return aplicadas;
 }
 
 /**
@@ -136,64 +196,26 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
     }
     base.teses.push({ tese: t.tese, papel: t.papel === 'subsidiaria' ? 'subsidiaria' : 'principal', motivo: t.motivo || 'Sugerida pela leitura da inicial', confianca: t.confianca ?? null, regra: 'llm' });
   }
-  // Ação só de exibição/produção antecipada de prova: a negativa da contratação narrada é contexto, não pedido.
-  // Sem pedido de mérito (declaratória, repetição, dano moral...), tese de mérito subsidiária (ex.: fraude) não entra.
-  const soExibicao = base.teses.some((t) => t.papel === 'principal' && /^exibicao\./.test(t.tese))
-    && !(ficha?.pedidos || []).some((p) => !['exibicao_documentos', 'acessorio', 'tutela_urgencia'].includes(p?.tipo));
-  if (soExibicao) {
-    const fora = base.teses.filter((t) => t.papel === 'subsidiaria' && !/^exibicao\./.test(t.tese));
-    if (fora.length) {
-      base.teses = base.teses.filter((t) => !fora.includes(t));
-      base.alertas.push({ nivel: 'info', regra: 'so-exibicao', texto: `Ação só de exibição (sem pedido de mérito): tese(s) subsidiária(s) ${fora.map((t) => nomeTese(pacote, t.tese)).join(', ')} descartada(s).` });
-    }
-  }
-  const tiposPedido = (ficha?.pedidos || []).map((p) => p?.tipo);
-  // Ação só de negativação (exclusão, inexigibilidade do débito negativado, dano moral): a principal é a negativação;
-  // "desconhecer o débito" não a torna fraude (feedback dos usuários).
-  const soNegativacao = !soExibicao && tiposPedido.includes('exclusao_negativacao')
-    && tiposPedido.every((t) => ['exclusao_negativacao', 'declaratoria_inexistencia', 'dano_moral', 'exibicao_documentos', 'tutela_urgencia', 'acessorio'].includes(t));
-  if (soNegativacao) {
-    const fraudes = base.teses.filter((t) => /^fraude(\.|$)/.test(t.tese));
-    base.teses = base.teses.filter((t) => !fraudes.includes(t));
-    const neg = base.teses.filter((t) => /^negativacao\./.test(t.tese));
-    if (neg.length) neg.forEach((t) => { t.papel = 'principal'; });
-    else base.teses.push({ tese: 'negativacao.orgaos', papel: 'principal', motivo: 'Ação sobre a inscrição em cadastro restritivo (Manual 4.3).', confianca: null, regra: 'so-negativacao' });
-    if (fraudes.length) base.alertas.push({ nivel: 'info', regra: 'so-negativacao', texto: 'Ação só de negativação: fraude descartada; a defesa é a legitimidade da inscrição (Manual 4).' });
-  }
-  // Sem reconhecer a contratação e pedindo a nulidade/inexistência do contrato, a principal é fraude (Manual cap. 15).
-  // Cancelamento de contrato pressupõe contrato admitido (Manual 7); as demais principais viram subsidiárias.
-  const reconhece = triagemLLM?.respostas?.reconheceContratacao;
-  const semReconhecer = ['nao', 'nao_informado'].includes(reconhece) && tiposPedido.includes('declaratoria_inexistencia');
-  if (!soExibicao && !soNegativacao && semReconhecer && !base.teses.some((t) => /^(fraude|revisional|nao_cliente|mero_pagador|desconto\.estorno|cheque_especial|superendividamento)(\.|$)/.test(t.tese) && t.papel === 'principal')) {
-    const antes = base.teses.filter((t) => t.papel === 'principal').map((t) => t.tese);
-    base.teses = base.teses.filter((t) => t.tese !== 'cancelamento_contrato' && !/^fraude(\.|$)/.test(t.tese));
-    base.teses.forEach((t) => { if (t.papel === 'principal') t.papel = 'subsidiaria'; });
-    base.teses.unshift({ tese: 'fraude', papel: 'principal', motivo: 'A parte não reconhece a contratação e pede a nulidade/inexistência do contrato (Manual cap. 15).', confianca: null, regra: 'fraude-sem-reconhecimento' });
-    base.alertas.push({ nivel: 'atencao', regra: 'fraude-sem-reconhecimento', texto: `Contratação não reconhecida (${reconhece === 'nao' ? 'negada' : 'não admitida'}) com pedido de nulidade/inexistência: tese principal ajustada para fraude${antes.length ? ` (antes: ${antes.map((t) => nomeTese(pacote, t)).join(', ')})` : ''}.` });
-  }
-  // Desconto em conta que recebe benefício social (5.2) como principal: é a defesa inteira. Cancelamento do débito,
-  // desconto padrão e revisional pedidos de forma cumulada/subsidiária não entram (feedback dos usuários).
-  const principalConta = base.teses.some((t) => t.tese === 'desconto.conta' && t.papel === 'principal');
-  if (principalConta && !base.teses.some((t) => t.papel === 'principal' && /^(fraude|nao_cliente|mero_pagador|negativacao|saque_eletronico)(\.|$)/.test(t.tese))) {
-    const fora = base.teses.filter((t) => t.tese !== 'desconto.conta');
-    if (fora.length) {
-      base.teses = base.teses.filter((t) => t.tese === 'desconto.conta');
-      base.alertas.push({ nivel: 'info', regra: 'so-desconto-conta', texto: `Desconto em conta de benefício social (5.2): ${fora.map((t) => nomeTese(pacote, t.tese)).join(', ')} descartada(s).` });
-    }
-  }
+  // ajustes do enquadramento declarados no pacote (cada cliente tem as suas teses e o seu manual)
+  aplicarPoliticas(base, pacote, {
+    pedidos: (ficha?.pedidos || []).map((p) => p?.tipo),
+    reconhece: triagemLLM?.respostas?.reconheceContratacao,
+  });
   let dec = executarRegras(pacote?.regras, fatos, 'triagem', base);
   dec = consolidarTeses(dec, pacote);
 
   // subsídios: matriz + itens que as regras pediram
   const daMatriz = subsidiosDaMatriz(pacote, dec.teses);
   for (const s of dec.subsidios) if (!daMatriz.some((x) => x.item === s.item)) daMatriz.push({ item: s.item, origem: `regra:${s.regra}` });
-  // contrato discutido já identificado (número na inicial ou casado com os documentos do cliente):
-  // as telas do SAG são só desse contrato, não de todos os do CPF
+  // contrato discutido já identificado (número na inicial ou casado com os documentos do cliente): o item genérico
+  // da matriz ("todos os contratos do CPF") vira o item só desse contrato (pacote.subsidioDoContratoDiscutido)
   // número de verdade tem 6+ dígitos ("nº 01" é ordinal da inicial, não contrato)
+  const troca = pacote?.subsidioDoContratoDiscutido;
   const numeroValido = (n) => soDigitos(n).length >= 6;
   const numeroDiscutido = [fatos.ficha?.contratoIdentificado?.numero, ...(fatos.ficha?.contratos || []).map((c) => c?.numero)].find(numeroValido);
-  if (numeroDiscutido) {
-    for (const x of daMatriz) if (/^Telas do SAG com todos os contratos/i.test(x.item)) x.item = `Telas do SAG do contrato nº ${numeroDiscutido} (data de celebração, último pagamento e status)`;
+  if (troca?.padrao && troca?.texto && numeroDiscutido) {
+    const re = new RegExp(troca.padrao, 'i');
+    for (const x of daMatriz) if (re.test(x.item)) x.item = troca.texto.replace(/\{numero\}/g, numeroDiscutido);
   }
   dec.subsidiosSolicitar = dec.aguardarDespacho ? daMatriz.filter((x) => x.origem === '*') : daMatriz;
 
@@ -287,7 +309,7 @@ function decidirParecer({ pacote, ficha, triagemLLM, diligencias, decisaoTriagem
   // conferências cruzadas
   const citados = (fichaP?.contratos || []).map((c) => soDigitos(c?.numero)).filter(Boolean);
   if (citados.length && sag?.encontrado && !((sag.contratos || []).some((c) => citados.includes(soDigitos(c?.numero))))) {
-    dec.alertas.push({ nivel: 'atencao', texto: `Contrato(s) citado(s) na inicial (${citados.join(', ')}) não aparece(m) no SAG.`, regra: 'conferencia' });
+    dec.alertas.push({ nivel: 'atencao', texto: `Contrato(s) citado(s) na inicial (${citados.join(', ')}) não aparece(m) no ${pacote?.rotulos?.sistemaContratos || 'sistema do cliente'}.`, regra: 'conferencia' });
   }
 
   // subsídios ainda necessários que não vieram

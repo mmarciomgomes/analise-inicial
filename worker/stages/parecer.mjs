@@ -40,7 +40,7 @@ export async function executar(ctx) {
   const { dados: leitura } = await chamarEstruturado({
     sistema: `${pacote.prompts?.subsidio || ''}\nUse [[doc:ID]] e [[p.N]] para indicar a origem. Datas no formato aaaa-mm-dd.`,
     usuario: `Contratos citados na inicial: ${JSON.stringify(ficha.contratos || [])}\nAutor: ${ficha.autor?.nome} (menor/incapaz: ${ficha.autor?.menorOuIncapaz ? 'sim' : 'não'}; representante: ${ficha.autor?.representante?.nome || '-'})\n\nSUBSÍDIOS:\n${texto || '(nenhum documento recebido)'}`,
-    nome: 'registrar_leitura', descricao: 'Registra os dados lidos dos subsídios', schema: schemaLeituraSubsidios, registrarUso: ctx.registrarUso,
+    nome: 'registrar_leitura', descricao: 'Registra os dados lidos dos subsídios', schema: schemaLeituraSubsidios(ctx.pacote), registrarUso: ctx.registrarUso,
   });
 
   // sem tela do SAG não se conclui "não é cliente" (encontrado = null)
@@ -54,7 +54,7 @@ export async function executar(ctx) {
   };
   const decJud = await decisaoJudicial(ctx);
   const decisao = D.decidirParecer({ pacote, ficha: analise.ficha, triagemLLM: analise.triagem?.llm, diligencias: analise.diligencias, decisaoTriagem: aprovada, sag, contrato, decisaoJudicial: decJud || {}, hoje: new Date() });
-  if (!leitura.sag?.consultado) decisao.alertas.push({ nivel: 'atencao', texto: 'Sem telas do SAG: prescrição e "não é cliente" não puderam ser avaliadas.', regra: 'parecer' });
+  if (!leitura.sag?.consultado) decisao.alertas.push({ nivel: 'atencao', texto: `Sem telas do ${pacote.rotulos?.sistemaContratos || 'sistema do cliente'}: prescrição e "não é cliente" não puderam ser avaliadas.`, regra: 'parecer' });
   if (decisao.teses.some((t) => String(t.tese).startsWith('revisional')) && v(leitura.contrato?.taxaMensal)) {
     decisao.alertas.push({ nivel: 'info', texto: `Revisional: taxa contratada ${v(leitura.contrato.taxaMensal)}% a.m. — rodar o motor de cálculo contra a taxa média do Bacen da modalidade e do período.`, regra: 'parecer' });
   }

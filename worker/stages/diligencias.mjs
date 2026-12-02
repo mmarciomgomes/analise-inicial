@@ -139,12 +139,15 @@ export async function verificarComprovante(ctx) {
 }
 
 /* ---------- 4.2: outras ações da parte no DJEN (por nome; a API não tem busca por CPF) ---------- */
+// Para conexão/litispendência só interessam as ações do autor contra o cliente: busca todas as do nome e fica com as
+// que citam um dos termos do pacote (pacote.djen.termosCliente, ex.: ["CREFISA"]); sem termos, todas.
 export async function outrasAcoesNoDjen(ctx, nome) {
-  const { processo } = ctx;
-  const r = await comunicacoesPorNomeParte({ nome, ehBanco: (n) => U.ehInstituicaoFinanceira(n) });
+  const { processo, pacote } = ctx;
+  const termos = (pacote.djen?.termosCliente || []).filter(Boolean);
+  const r = await comunicacoesPorNomeParte({ nome, termos, ehBanco: (n) => U.ehInstituicaoFinanceira(n) });
   const atual = U.soDigitos(processo.numeroProcessoFull || processo.numeroProcesso);
   const lista = r.lista.filter((p) => U.soDigitos(p.numero) !== atual).map((p) => ({ ...p, nomeBuscado: nome, confianca: 'nome' }));
-  return { lista, comunicacoes: r.comunicacoes, truncado: r.truncado, inconclusivo: r.inconclusivo, semResultado: r.semResultado };
+  return { lista, totalDoNome: r.totalDoNome, comunicacoes: r.comunicacoes, truncado: r.truncado, inconclusivo: r.inconclusivo, semResultado: r.semResultado };
 }
 
 /* ---------- 4.5: perfil do advogado ---------- */
@@ -286,7 +289,7 @@ export async function executar(ctx) {
     try {
       const r = await outrasAcoesNoDjen(ctx, nomeAutor);
       doDjen = r.lista;
-      djenParte = { estado: r.semResultado ? 'sem_resultado' : 'concluido', nomeBuscado: nomeAutor, processos: doDjen.length, truncado: r.truncado, inconclusivo: r.inconclusivo, em: new Date() };
+      djenParte = { estado: r.semResultado ? 'sem_resultado' : 'concluido', nomeBuscado: nomeAutor, processos: doDjen.length, processosDoNome: r.totalDoNome, termosCliente: ctx.pacote.djen?.termosCliente || [], truncado: r.truncado, inconclusivo: r.inconclusivo, em: new Date() };
       if (doDjen.length && (r.truncado || r.inconclusivo)) alertas.push({ nivel: 'info', regra: 'djen', texto: 'DJEN: a parte tem muitas comunicações (a API limita a 10.000 e a busca foi cortada); a lista de processos pode estar incompleta.' });
     } catch (e) {
       djenParte = { estado: 'erro', erro: String(e.message).slice(0, 300), em: new Date() };
@@ -304,7 +307,7 @@ export async function executar(ctx) {
       texto: `DJEN: ${soPeloNome.map((r) => r.numero).join(', ')} foi(ram) achado(s) só pelo NOME "${nomeAutor}" (a API não busca por CPF) e enquadrado(s) como conexão, litispendência ou coisa julgada: confira o CPF, pode ser homônimo.`,
     });
   } else if (doDjen.length) {
-    alertas.push({ nivel: 'info', regra: 'djen', texto: `DJEN: ${doDjen.length} processo(s) com o nome "${nomeAutor}"; nenhum com relação com esta ação.` });
+    alertas.push({ nivel: 'info', regra: 'djen', texto: `DJEN: ${doDjen.length} processo(s) com o nome "${nomeAutor}"${ctx.pacote.djen?.termosCliente?.length ? ` citando ${ctx.pacote.djen.termosCliente.join(' / ')}` : ''}; nenhum com relação com esta ação.` });
   }
   const pior = advogados.find((p) => p.faixa === 'ofensor') || advogados.find((p) => p.faixa === 'atencao') || advogados[0] || null;
   const diligencias = {

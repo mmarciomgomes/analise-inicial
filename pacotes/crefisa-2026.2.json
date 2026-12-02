@@ -27,6 +27,185 @@
       ]
     }
   ],
+  "djen": {
+    "termosCliente": [
+      "CREFISA"
+    ]
+  },
+  "rotulos": {
+    "sistemaContratos": "SAG",
+    "cliente": "Crefisa"
+  },
+  "tiposPeca": {
+    "extras": [
+      "tela_sag",
+      "ret",
+      "tela_nfc",
+      "termo_refin"
+    ],
+    "doCliente": [
+      "tela_sag",
+      "trilha_contratacao",
+      "demonstrativo_credito",
+      "demonstrativo_debito",
+      "ret",
+      "tela_nfc",
+      "termo_refin"
+    ]
+  },
+  "canaisContratacao": [
+    "filial",
+    "filial_rogo",
+    "whats",
+    "web",
+    "app",
+    "toscana",
+    "refin"
+  ],
+  "subsidioDoContratoDiscutido": {
+    "padrao": "^Telas do SAG com todos os contratos",
+    "texto": "Telas do SAG do contrato nº {numero} (data de celebração, último pagamento e status)"
+  },
+  "politicasTriagem": [
+    {
+      "id": "so-exibicao",
+      "descricao": "Ação só de exibição/produção antecipada: a negativa narrada é contexto (Manual 12)",
+      "quando": {
+        "principalEm": [
+          "exibicao"
+        ],
+        "pedidosSomente": [
+          "exibicao_documentos",
+          "acessorio",
+          "tutela_urgencia"
+        ]
+      },
+      "acoes": {
+        "remover": {
+          "papel": "subsidiaria",
+          "excetoPrefixos": [
+            "exibicao"
+          ]
+        }
+      },
+      "alerta": {
+        "nivel": "info",
+        "seMudou": true,
+        "texto": "Ação só de exibição (sem pedido de mérito): tese(s) subsidiária(s) {removidas} descartada(s)."
+      }
+    },
+    {
+      "id": "so-negativacao",
+      "descricao": "Ação só sobre a inscrição: a principal é a negativação (Manual 4)",
+      "quando": {
+        "pedidosIncluem": [
+          "exclusao_negativacao"
+        ],
+        "pedidosSomente": [
+          "exclusao_negativacao",
+          "declaratoria_inexistencia",
+          "dano_moral",
+          "exibicao_documentos",
+          "tutela_urgencia",
+          "acessorio"
+        ],
+        "excetoSeAplicada": [
+          "so-exibicao"
+        ]
+      },
+      "acoes": {
+        "remover": {
+          "prefixos": [
+            "fraude"
+          ]
+        },
+        "promover": [
+          "negativacao"
+        ],
+        "garantir": {
+          "tese": "negativacao.orgaos",
+          "sePrefixoAusente": "negativacao",
+          "motivo": "Ação sobre a inscrição em cadastro restritivo (Manual 4.3)."
+        }
+      },
+      "alerta": {
+        "nivel": "info",
+        "seMudou": true,
+        "texto": "Ação só de negativação: {removidas} descartada(s); a defesa é a legitimidade da inscrição (Manual 4)."
+      }
+    },
+    {
+      "id": "fraude-sem-reconhecimento",
+      "descricao": "Sem admitir a contratação e pedindo a nulidade: fraude (Manual cap. 15 e 7)",
+      "quando": {
+        "reconhecimentoEm": [
+          "nao",
+          "nao_informado"
+        ],
+        "pedidosIncluem": [
+          "declaratoria_inexistencia"
+        ],
+        "semPrincipalEm": [
+          "fraude",
+          "revisional",
+          "nao_cliente",
+          "mero_pagador",
+          "desconto.estorno",
+          "cheque_especial",
+          "superendividamento"
+        ],
+        "excetoSeAplicada": [
+          "so-exibicao",
+          "so-negativacao"
+        ]
+      },
+      "acoes": {
+        "remover": {
+          "prefixos": [
+            "cancelamento_contrato",
+            "fraude"
+          ]
+        },
+        "rebaixarPrincipais": true,
+        "garantir": {
+          "tese": "fraude",
+          "papel": "principal",
+          "inicio": true,
+          "motivo": "A parte não reconhece a contratação e pede a nulidade/inexistência do contrato (Manual cap. 15)."
+        }
+      },
+      "alerta": {
+        "nivel": "atencao",
+        "texto": "Contratação não reconhecida com pedido de nulidade/inexistência: tese principal ajustada para fraude (antes: {antes})."
+      }
+    },
+    {
+      "id": "so-desconto-conta",
+      "descricao": "Débito na conta de benefício social como pedido central: só 5.2",
+      "quando": {
+        "principalEm": [
+          "desconto.conta"
+        ],
+        "semPrincipalEm": [
+          "fraude",
+          "nao_cliente",
+          "mero_pagador",
+          "negativacao",
+          "saque_eletronico"
+        ]
+      },
+      "acoes": {
+        "manterSomente": [
+          "desconto.conta"
+        ]
+      },
+      "alerta": {
+        "nivel": "info",
+        "seMudou": true,
+        "texto": "Desconto em conta de benefício social (5.2): {removidas} descartada(s)."
+      }
+    }
+  ],
   "documentosDoCliente": "_DCTO_|TRILHA|Demonstrativo_Debitos|Demonstrativo_Credito|Resumo_Operacoes|Espelho_Proposta|AnexoCet|_Criticas_|CheckListIntegracao|IntegracaoCobWeb|SUBS[IÍ]DIO",
   "nomesGrupoCliente": [
     "crefisa"
@@ -739,7 +918,7 @@
       "quando": {
         "==": [
           {
-            "var": "ficha.autor.recebeBeneficioPeloBancoCrefisa"
+            "var": "ficha.autor.recebeBeneficioPorEmpresaDoCliente"
           },
           true
         ]
@@ -783,7 +962,7 @@
       "descricao": "Banco Crefisa no polo só por pagar o benefício, em ação sobre empréstimo pessoal",
       "quando": {
         "and": [
-          { "==": [{ "var": "ficha.autor.recebeBeneficioPeloBancoCrefisa" }, true] },
+          { "==": [{ "var": "ficha.autor.recebeBeneficioPorEmpresaDoCliente" }, true] },
           { "in": ["banco", { "var": "poloEmpresas" }] },
           { "==": [{ "var": "produto" }, "pessoal"] }
         ]

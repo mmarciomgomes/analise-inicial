@@ -100,7 +100,7 @@ async function recebido(ctx) {
     const { dados } = await chamarEstruturado({
       sistema: pacote.prompts?.subsidio || 'Classifique documentos recebidos.',
       usuario: `ITENS PEDIDOS:\n${sol.itens.map((i) => `- ${i.item}`).join('\n')}\n\nDOCUMENTOS RECEBIDOS:\n${lidos.map((l) => `### docId=${l.docId} (${l.nome})\n${l.inicio}`).join('\n\n')}\n\nPara cada documento, diga o tipo e quais itens ele atende (texto exato do item).`,
-      nome: 'registrar_checklist', descricao: 'Relaciona documentos recebidos aos itens pedidos', schema: schemaChecklist, registrarUso: ctx.registrarUso,
+      nome: 'registrar_checklist', descricao: 'Relaciona documentos recebidos aos itens pedidos', schema: schemaChecklist(ctx.pacote), registrarUso: ctx.registrarUso,
     });
     for (const d of dados.documentos) {
       for (const item of d.atendeItens) {

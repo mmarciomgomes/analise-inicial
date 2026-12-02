@@ -85,8 +85,11 @@ export async function comunicacoesPorOab({ numeroOab, ufOab, meses = 12, maxPagi
  * nome (sem acento/pontuação). Função pura (testável). Por ser busca por nome, o resultado pode ter homônimos.
  * @returns {Array<{numero, tribunal, orgaoJulgador, classe, ativo, passivo, partes, poloDaParte, dataUltimoMovimento, link, comunicacoes}>}
  */
-export function processosDoNome(items, nome, { ehBanco = () => false } = {}) {
+export function processosDoNome(items, nome, { ehBanco = () => false, termos = [] } = {}) {
   const alvo = semAcento(nome);
+  const T = termos.map(semAcento).filter(Boolean);
+  // a comunicação cita o cliente? (destinatários costumam ser só quem foi intimado: olha também o texto da publicação)
+  const citaTermo = (it) => T.some((t) => (it?.destinatarios || []).some((d) => semAcento(d?.nome).includes(t)) || semAcento(it?.texto).includes(t));
   const mapa = new Map();
   for (const it of items || []) {
     const dest = Array.isArray(it?.destinatarios) ? it.destinatarios : [];
@@ -106,19 +109,26 @@ export function processosDoNome(items, nome, { ehBanco = () => false } = {}) {
         numero: mascaraCnj(numero), tribunal: it.siglaTribunal || null, orgaoJulgador: it.nomeOrgao || null, classe: it.nomeClasse || null,
         ativo: ativos.join(', '), passivo: passivos.join(', '), partes: `${ativos.join(', ')} X ${passivos.join(', ')}`,
         poloDaParte: ehPassivo(eu) ? 'passivo' : 'ativo', ehBanco: passivos.some((n) => ehBanco(n)),
-        dataUltimoMovimento: data, link: it.link || null, comunicacoes: 1,
+        dataUltimoMovimento: data, link: it.link || null, comunicacoes: 1, citaCliente: citaTermo(it),
       });
     } else {
       atual.comunicacoes += 1;
       if (data && (!atual.dataUltimoMovimento || data > atual.dataUltimoMovimento)) atual.dataUltimoMovimento = data;
       atual.classe ||= it.nomeClasse || null;
+      atual.citaCliente ||= citaTermo(it);
     }
   }
   return Array.from(mapa.values());
 }
 
-/** Outras ações em que a parte (pelo NOME) recebeu comunicação. Sem CPF na API: possíveis homônimos. */
-export async function comunicacoesPorNomeParte({ nome, maxPaginas = 5, ehBanco }) {
+/**
+ * Outras ações em que a parte (pelo NOME) recebeu comunicação. Sem CPF na API: possíveis homônimos.
+ * Com `termos` (ex.: ["CREFISA"]), fica só o processo em que alguma comunicação cita o termo; o filtro é feito aqui,
+ * depois da busca, porque o parâmetro `texto` da API não traz todos os casos.
+ */
+export async function comunicacoesPorNomeParte({ nome, termos = [], maxPaginas = 5, ehBanco }) {
   const r = await paginar({ nomeParte: String(nome).trim() }, { maxPaginas, casa: (it) => itemTemParte(it, nome) });
-  return { lista: processosDoNome(r.itens, nome, { ehBanco }), comunicacoes: r.total, truncado: r.truncado, inconclusivo: r.inconclusivo, semResultado: r.semResultado };
+  const todos = processosDoNome(r.itens, nome, { ehBanco, termos });
+  const lista = termos.length ? todos.filter((p) => p.citaCliente) : todos;
+  return { lista, totalDoNome: todos.length, comunicacoes: r.total, truncado: r.truncado, inconclusivo: r.inconclusivo, semResultado: r.semResultado };
 }

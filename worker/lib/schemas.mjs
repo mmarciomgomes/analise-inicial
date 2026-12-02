@@ -15,134 +15,140 @@ const evStr = () => ev({ type: ['string', 'null'] });
 const evBool = () => ev({ type: ['boolean', 'null'] });
 const evNum = () => ev({ type: ['number', 'null'] });
 
-export const TIPOS_PECA = [
+// peças comuns a qualquer cliente; as próprias de um cliente (telas do sistema dele, RET...) vêm do pacote (tiposPeca.extras)
+export const TIPOS_PECA_BASE = [
   'peticao_inicial', 'procuracao', 'documento_identidade', 'comprovante_residencia', 'declaracao_hipossuficiencia',
   'declaracao_residencia_terceiro', 'extrato_bancario', 'extrato_inss', 'contrato', 'relatorio_scr', 'extrato_spc_serasa',
   'print_serasa_limpa_nome', 'fatura_cartao', 'boletim_ocorrencia', 'reclamacao_administrativa', 'decisao_judicial',
-  'tela_sag', 'trilha_contratacao', 'demonstrativo_credito', 'demonstrativo_debito', 'ret', 'tela_nfc', 'termo_refin',
-  'audio_transcricao', 'outro',
+  'trilha_contratacao', 'demonstrativo_credito', 'demonstrativo_debito', 'audio_transcricao', 'outro',
 ];
+export const tiposPeca = (pacote) => Array.from(new Set([...TIPOS_PECA_BASE.slice(0, -1), ...(pacote?.tiposPeca?.extras || []), 'outro']));
 
-export const schemaClassificacao = {
-  type: 'object',
-  properties: {
-    segmentos: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          docId: { type: 'string' },
-          paginaInicial: { type: 'integer', minimum: 1 },
-          paginaFinal: { type: 'integer', minimum: 1 },
-          tipo: { type: 'string', enum: TIPOS_PECA },
-          descricao: { type: 'string' },
-        },
-        required: ['docId', 'paginaInicial', 'paginaFinal', 'tipo'],
-      },
-    },
-  },
-  required: ['segmentos'],
-};
-
-export const schemaFicha = {
-  type: 'object',
-  properties: {
-    autor: {
-      type: 'object',
-      properties: {
-        nome: evStr(), cpf: evStr(), dataNascimento: evStr(), profissao: evStr(),
-        menorOuIncapaz: evBool(),
-        representante: { type: ['object', 'null'], properties: { nome: evStr(), cpf: evStr(), vinculo: evStr() } },
-        enderecoDeclarado: evStr(), cepDeclarado: evStr(), cidadeUf: evStr(),
-        beneficioInss: { type: ['object', 'null'], properties: { numero: evStr(), especie: evStr() } },
-        recebeBeneficioPeloBancoCrefisa: evBool(),
-      },
-      required: ['nome', 'cpf'],
-    },
-    advogados: {
-      type: 'array',
-      items: { type: 'object', properties: { nome: { type: 'string' }, oab: { type: ['string', 'null'], description: 'Só o número da inscrição principal (a UF dela vai em uf); suplementares de outras UFs ficam de fora' }, uf: { type: ['string', 'null'] }, email: { type: ['string', 'null'] }, pagina: { type: ['integer', 'null'] } }, required: ['nome'] },
-    },
-    poloPassivo: {
-      type: 'array',
-      items: { type: 'object', properties: { nome: { type: 'string' }, cnpj: { type: ['string', 'null'] }, pagina: { type: ['integer', 'null'] } }, required: ['nome'] },
-    },
-    contratos: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          numero: { type: ['string', 'null'] },
-          produto: { type: ['string', 'null'], enum: ['pessoal', 'consignado', 'cartao', 'conta', 'inss', 'cheque_especial', 'outro', null] },
-          dataContratacao: { type: ['string', 'null'], description: 'aaaa-mm-dd; se a inicial só diz mês/ano, aaaa-mm' },
-          valor: { type: ['number', 'null'] },
-          qtdParcelas: { type: ['integer', 'null'] },
-          valorParcela: { type: ['number', 'null'] },
-          canalAlegado: { type: ['string', 'null'] },
-          pagina: { type: ['integer', 'null'] }, doc: { type: ['string', 'null'] }, trecho: { type: ['string', 'null'] },
-        },
-      },
-    },
-    // o contrato discutido: o número citado na inicial ou, sem ele, o contrato dos documentos do cliente que casa com o narrado
-    contratoIdentificado: {
-      type: ['object', 'null'],
-      properties: {
-        numero: { type: 'string' },
-        criterio: { type: 'string', description: 'Ex.: "citado na inicial (p. 3)" ou "data out/2025, R$ 600,00 e 12x R$ 159,00 casam com o contrato do cliente"' },
-        doc: { type: ['string', 'null'] }, pagina: { type: ['integer', 'null'] },
-      },
-      required: ['numero', 'criterio'],
-    },
-    fatos: {
-      type: 'object',
-      properties: {
-        reconheceContratacao: ev({ type: ['string', 'null'], enum: ['sim', 'nao', 'parcial', 'nao_informado', null] }),
-        valoresDescontados: { type: 'array', items: { type: 'object', properties: { valor: { type: 'number' }, pagina: { type: ['integer', 'null'] } }, required: ['valor'] } },
-        ondeOcorreDesconto: ev({ type: ['string', 'null'], enum: ['beneficio', 'conta', 'folha', 'cartao', 'boleto', 'nao_informado', null] }),
-        dataScr: evStr(),
-        // do relatório SCR/Registrato anexado: é o que permite achar o contrato quando a inicial não cita o número
-        valorScr: ev({ type: ['number', 'null'], description: 'Valor lançado no SCR para a instituição ré (vencido/a vencer), em reais' }),
-        modalidadeScr: ev({ type: ['string', 'null'], description: 'Modalidade da operação no SCR (ex.: crédito pessoal sem consignação)' }),
-        negativacaoAlegada: ev({ type: ['string', 'null'], enum: ['limpa_nome', 'scr', 'orgaos_protecao', 'nao', null] }),
-        alegaQuitacao: evBool(),
-        resumo: { type: ['string', 'null'], description: '3 a 5 linhas com o núcleo dos fatos narrados' },
-      },
-    },
-    pedidos: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          tipo: {
-            type: 'string',
-            enum: ['declaratoria_inexistencia', 'repeticao_indebito', 'repeticao_em_dobro', 'dano_moral', 'revisao_juros', 'exibicao_documentos', 'cancelamento_debito_automatico', 'cancelamento_contrato', 'repactuacao', 'exclusao_negativacao', 'tutela_urgencia', 'acessorio', 'outro'],
-            description: 'exibicao_documentos inclui produção antecipada de prova documental e qualquer pedido para a ré apresentar/juntar contratos, extratos ou registros. acessorio = gratuidade, custas/honorários, inversão do ônus da prova, citação, audiência, juízo 100% digital e afins. exclusao_negativacao só quando a inicial narra uma negativação já feita; pedido preventivo de não negativar é tutela_urgencia. outro = pedido de mérito fora da lista.',
+export function schemaClassificacao(pacote) {
+  return {
+    type: 'object',
+    properties: {
+      segmentos: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            docId: { type: 'string' },
+            paginaInicial: { type: 'integer', minimum: 1 },
+            paginaFinal: { type: 'integer', minimum: 1 },
+            tipo: { type: 'string', enum: tiposPeca(pacote) },
+            descricao: { type: 'string' },
           },
-          valor: { type: ['number', 'null'] },
-          descricao: { type: ['string', 'null'] },
-          pagina: { type: ['integer', 'null'] },
+          required: ['docId', 'paginaInicial', 'paginaFinal', 'tipo'],
         },
-        required: ['tipo'],
       },
     },
-    processo: {
-      type: 'object',
-      properties: {
-        juizo: evStr(), uf: evStr(), justica: ev({ type: ['string', 'null'], enum: ['estadual', 'federal', null] }),
-        valorCausa: evNum(), pedeTutela: evBool(), pedeGratuidade: evBool(), caixaNoPolo: evBool(), dataAjuizamento: evStr(),
+    required: ['segmentos'],
+  };
+}
+
+export function schemaFicha(pacote) {
+  return {
+    type: 'object',
+    properties: {
+      autor: {
+        type: 'object',
+        properties: {
+          nome: evStr(), cpf: evStr(), dataNascimento: evStr(), profissao: evStr(),
+          menorOuIncapaz: evBool(),
+          representante: { type: ['object', 'null'], properties: { nome: evStr(), cpf: evStr(), vinculo: evStr() } },
+          enderecoDeclarado: evStr(), cepDeclarado: evStr(), cidadeUf: evStr(),
+          beneficioInss: { type: ['object', 'null'], properties: { numero: evStr(), especie: evStr() } },
+          // o banco do grupo do cliente só paga o benefício/mantém a conta (ex.: "mero pagador"); quais empresas, o pacote diz
+          recebeBeneficioPorEmpresaDoCliente: ev({ type: ['boolean', 'null'], description: `true se a inicial diz que o benefício é pago ou creditado por empresa do cliente (${(pacote?.empresas || []).map((e) => e.nome).join(', ') || 'empresas do cliente'})` }),
+        },
+        required: ['nome', 'cpf'],
       },
-    },
-    comprovanteResidencia: {
-      type: ['object', 'null'],
-      properties: {
-        titular: evStr(), endereco: evStr(), cep: evStr(), cidadeUf: evStr(), emissor: evStr(), dataEmissao: evStr(),
-        mesReferencia: evStr(), codigoClienteOuInstalacao: evStr(),
+      advogados: {
+        type: 'array',
+        items: { type: 'object', properties: { nome: { type: 'string' }, oab: { type: ['string', 'null'], description: 'Só o número da inscrição principal (a UF dela vai em uf); suplementares de outras UFs ficam de fora' }, uf: { type: ['string', 'null'] }, email: { type: ['string', 'null'] }, pagina: { type: ['integer', 'null'] } }, required: ['nome'] },
       },
+      poloPassivo: {
+        type: 'array',
+        items: { type: 'object', properties: { nome: { type: 'string' }, cnpj: { type: ['string', 'null'] }, pagina: { type: ['integer', 'null'] } }, required: ['nome'] },
+      },
+      contratos: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            numero: { type: ['string', 'null'] },
+            produto: { type: ['string', 'null'], enum: ['pessoal', 'consignado', 'cartao', 'conta', 'inss', 'cheque_especial', 'outro', null] },
+            dataContratacao: { type: ['string', 'null'], description: 'aaaa-mm-dd; se a inicial só diz mês/ano, aaaa-mm' },
+            valor: { type: ['number', 'null'] },
+            qtdParcelas: { type: ['integer', 'null'] },
+            valorParcela: { type: ['number', 'null'] },
+            canalAlegado: { type: ['string', 'null'] },
+            pagina: { type: ['integer', 'null'] }, doc: { type: ['string', 'null'] }, trecho: { type: ['string', 'null'] },
+          },
+        },
+      },
+      // o contrato discutido: o número citado na inicial ou, sem ele, o contrato dos documentos do cliente que casa com o narrado
+      contratoIdentificado: {
+        type: ['object', 'null'],
+        properties: {
+          numero: { type: 'string' },
+          criterio: { type: 'string', description: 'Ex.: "citado na inicial (p. 3)" ou "data out/2025, R$ 600,00 e 12x R$ 159,00 casam com o contrato do cliente"' },
+          doc: { type: ['string', 'null'] }, pagina: { type: ['integer', 'null'] },
+        },
+        required: ['numero', 'criterio'],
+      },
+      fatos: {
+        type: 'object',
+        properties: {
+          reconheceContratacao: ev({ type: ['string', 'null'], enum: ['sim', 'nao', 'parcial', 'nao_informado', null] }),
+          valoresDescontados: { type: 'array', items: { type: 'object', properties: { valor: { type: 'number' }, pagina: { type: ['integer', 'null'] } }, required: ['valor'] } },
+          ondeOcorreDesconto: ev({ type: ['string', 'null'], enum: ['beneficio', 'conta', 'folha', 'cartao', 'boleto', 'nao_informado', null] }),
+          dataScr: evStr(),
+          // do relatório SCR/Registrato anexado: é o que permite achar o contrato quando a inicial não cita o número
+          valorScr: ev({ type: ['number', 'null'], description: 'Valor lançado no SCR para a instituição ré (vencido/a vencer), em reais' }),
+          modalidadeScr: ev({ type: ['string', 'null'], description: 'Modalidade da operação no SCR (ex.: crédito pessoal sem consignação)' }),
+          negativacaoAlegada: ev({ type: ['string', 'null'], enum: ['limpa_nome', 'scr', 'orgaos_protecao', 'nao', null] }),
+          alegaQuitacao: evBool(),
+          resumo: { type: ['string', 'null'], description: '3 a 5 linhas com o núcleo dos fatos narrados' },
+        },
+      },
+      pedidos: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            tipo: {
+              type: 'string',
+              enum: ['declaratoria_inexistencia', 'repeticao_indebito', 'repeticao_em_dobro', 'dano_moral', 'revisao_juros', 'exibicao_documentos', 'cancelamento_debito_automatico', 'cancelamento_contrato', 'repactuacao', 'exclusao_negativacao', 'tutela_urgencia', 'acessorio', 'outro'],
+              description: 'exibicao_documentos inclui produção antecipada de prova documental e qualquer pedido para a ré apresentar/juntar contratos, extratos ou registros. acessorio = gratuidade, custas/honorários, inversão do ônus da prova, citação, audiência, juízo 100% digital e afins. exclusao_negativacao só quando a inicial narra uma negativação já feita; pedido preventivo de não negativar é tutela_urgencia. outro = pedido de mérito fora da lista.',
+            },
+            valor: { type: ['number', 'null'] },
+            descricao: { type: ['string', 'null'] },
+            pagina: { type: ['integer', 'null'] },
+          },
+          required: ['tipo'],
+        },
+      },
+      processo: {
+        type: 'object',
+        properties: {
+          juizo: evStr(), uf: evStr(), justica: ev({ type: ['string', 'null'], enum: ['estadual', 'federal', null] }),
+          valorCausa: evNum(), pedeTutela: evBool(), pedeGratuidade: evBool(), caixaNoPolo: evBool(), dataAjuizamento: evStr(),
+        },
+      },
+      comprovanteResidencia: {
+        type: ['object', 'null'],
+        properties: {
+          titular: evStr(), endereco: evStr(), cep: evStr(), cidadeUf: evStr(), emissor: evStr(), dataEmissao: evStr(),
+          mesReferencia: evStr(), codigoClienteOuInstalacao: evStr(),
+        },
+      },
+      observacoes: { type: 'array', items: { type: 'string' } },
     },
-    observacoes: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['autor', 'advogados', 'poloPassivo', 'contratos', 'contratoIdentificado', 'fatos', 'pedidos', 'processo'],
-};
+    required: ['autor', 'advogados', 'poloPassivo', 'contratos', 'contratoIdentificado', 'fatos', 'pedidos', 'processo'],
+  };
+}
 
 export const schemaComparacao = {
   type: 'object',
@@ -206,75 +212,82 @@ export function schemaTriagem(idsTeses, produtos) {
   };
 }
 
-export const schemaChecklist = {
-  type: 'object',
-  properties: {
-    documentos: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          docId: { type: 'string' },
-          tipo: { type: 'string', enum: TIPOS_PECA },
-          atendeItens: { type: 'array', items: { type: 'string' }, description: 'Itens da lista pedida que este documento atende (texto exato do item)' },
-          observacao: { type: ['string', 'null'] },
+export function schemaChecklist(pacote) {
+  return {
+    type: 'object',
+    properties: {
+      documentos: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            docId: { type: 'string' },
+            tipo: { type: 'string', enum: tiposPeca(pacote) },
+            atendeItens: { type: 'array', items: { type: 'string' }, description: 'Itens da lista pedida que este documento atende (texto exato do item)' },
+            observacao: { type: ['string', 'null'] },
+          },
+          required: ['docId', 'tipo', 'atendeItens'],
         },
-        required: ['docId', 'tipo', 'atendeItens'],
       },
     },
-  },
-  required: ['documentos'],
-};
+    required: ['documentos'],
+  };
+}
 
-export const schemaLeituraSubsidios = {
-  type: 'object',
-  properties: {
-    sag: {
-      type: 'object',
-      properties: {
-        consultado: { type: 'boolean', description: 'false se não veio tela do SAG' },
-        encontrado: { type: ['boolean', 'null'], description: 'false se o SAG não mostra nenhum contrato no CPF' },
-        contratos: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              numero: { type: ['string', 'null'] }, produto: { type: ['string', 'null'] },
-              dataCelebracao: { type: ['string', 'null'], description: 'aaaa-mm-dd' },
-              ultimoPagamento: { type: ['string', 'null'], description: 'aaaa-mm-dd' },
-              status: { type: ['string', 'null'], enum: ['liquidado', 'aberto', null] },
-              valor: { type: ['number', 'null'] }, parcelas: { type: ['integer', 'null'] }, valorParcela: { type: ['number', 'null'] },
-              houveAtraso: { type: ['boolean', 'null'] },
-              doc: { type: ['string', 'null'] }, pagina: { type: ['integer', 'null'] }, trecho: { type: ['string', 'null'] },
+// "sag" é a chave interna das telas do sistema de contratos do cliente (o nome que aparece vem do pacote: rotulos.sistemaContratos)
+export function schemaLeituraSubsidios(pacote) {
+  const sistema = pacote?.rotulos?.sistemaContratos || 'sistema do cliente';
+  const canais = pacote?.canaisContratacao || [];
+  return {
+    type: 'object',
+    properties: {
+      sag: {
+        type: 'object',
+        properties: {
+          consultado: { type: 'boolean', description: `false se não veio tela do ${sistema}` },
+          encontrado: { type: ['boolean', 'null'], description: `false se o ${sistema} não mostra nenhum contrato no CPF` },
+          contratos: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                numero: { type: ['string', 'null'] }, produto: { type: ['string', 'null'] },
+                dataCelebracao: { type: ['string', 'null'], description: 'aaaa-mm-dd' },
+                ultimoPagamento: { type: ['string', 'null'], description: 'aaaa-mm-dd' },
+                status: { type: ['string', 'null'], enum: ['liquidado', 'aberto', null] },
+                valor: { type: ['number', 'null'] }, parcelas: { type: ['integer', 'null'] }, valorParcela: { type: ['number', 'null'] },
+                houveAtraso: { type: ['boolean', 'null'] },
+                doc: { type: ['string', 'null'] }, pagina: { type: ['integer', 'null'] }, trecho: { type: ['string', 'null'] },
+              },
             },
           },
         },
+        required: ['consultado', 'contratos'],
       },
-      required: ['consultado', 'contratos'],
-    },
-    contrato: {
-      type: ['object', 'null'],
-      properties: {
-        numero: evStr(), empresaContratante: evStr(), contratante: evStr(), contratadoPeloRepresentante: evBool(),
-        assinatura: ev({ type: ['string', 'null'], enum: ['fisica', 'digital', 'a_rogo', 'ausente', null] }),
-        digital: evBool(), testemunhas: { type: 'array', items: { type: 'string' } },
-        taxaMensal: evNum(), cetAnual: evNum(),
+      contrato: {
+        type: ['object', 'null'],
+        properties: {
+          numero: evStr(), empresaContratante: evStr(), contratante: evStr(), contratadoPeloRepresentante: evBool(),
+          assinatura: ev({ type: ['string', 'null'], enum: ['fisica', 'digital', 'a_rogo', 'ausente', null] }),
+          digital: evBool(), testemunhas: { type: 'array', items: { type: 'string' } },
+          taxaMensal: evNum(), cetAnual: evNum(),
+        },
       },
-    },
-    trilha: {
-      type: ['object', 'null'],
-      properties: {
-        canal: ev({ type: ['string', 'null'], enum: ['filial', 'filial_rogo', 'whats', 'web', 'app', 'toscana', 'refin', null] }),
-        dataHora: evStr(), ip: evStr(), geolocalizacao: evStr(), selfie: evBool(), confirmacao: evBool(), observacao: { type: ['string', 'null'] },
+      trilha: {
+        type: ['object', 'null'],
+        properties: {
+          canal: canais.length ? ev({ type: ['string', 'null'], enum: [...canais, null] }) : evStr(),
+          dataHora: evStr(), ip: evStr(), geolocalizacao: evStr(), selfie: evBool(), confirmacao: evBool(), observacao: { type: ['string', 'null'] },
+        },
       },
+      gravacao: { type: ['object', 'null'], properties: { houveConfirmacao: evBool(), quemConfirmou: evStr(), resumo: { type: ['string', 'null'] } } },
+      negativacao: { type: ['object', 'null'], properties: { spc: evBool(), serasa: evBool(), contratoOrigem: evStr(), data: evStr() } },
+      conta: { type: ['object', 'null'], properties: { natureza: evStr(), indicadaPeloAutor: evBool(), usoChequeEspecial: evBool() } },
+      pendencias: { type: 'array', items: { type: 'string' } },
     },
-    gravacao: { type: ['object', 'null'], properties: { houveConfirmacao: evBool(), quemConfirmou: evStr(), resumo: { type: ['string', 'null'] } } },
-    negativacao: { type: ['object', 'null'], properties: { spc: evBool(), serasa: evBool(), contratoOrigem: evStr(), data: evStr() } },
-    conta: { type: ['object', 'null'], properties: { natureza: evStr(), indicadaPeloAutor: evBool(), usoChequeEspecial: evBool() } },
-    pendencias: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['sag'],
-};
+    required: ['sag'],
+  };
+}
 
 export const schemaParecer = {
   type: 'object',

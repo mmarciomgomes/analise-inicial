@@ -43,3 +43,15 @@ test('DJEN: a API devolve "tudo" (count 10000) quando não acha; só vale item q
   assert.equal(itemTemParte(it, 'Mário Márcio Moura Gomes'), true);
   assert.equal(itemTemParte(it, 'MARIO MARCIO'), false);
 });
+
+test('termos do cliente: fica só o processo cuja comunicação cita o termo (nos destinatários ou no texto)', async () => {
+  const { processosDoNome } = await import('../worker/lib/djen.mjs');
+  const items = [
+    { numero_processo: '00000011120268050001', destinatarios: [{ nome: 'MARIA DA SILVA', polo: 'A' }], texto: 'MARIA DA SILVA x CREFISA S.A. CREDITO FINANCIAMENTO' },
+    { numero_processo: '00000022220268050001', destinatarios: [{ nome: 'MARIA DA SILVA', polo: 'A' }, { nome: 'BANCO CREFISA S.A.', polo: 'P' }], texto: 'Intimação' },
+    { numero_processo: '00000033320268050001', destinatarios: [{ nome: 'MARIA DA SILVA', polo: 'A' }], texto: 'MARIA DA SILVA x BANCO DO BRASIL' },
+  ];
+  const r = processosDoNome(items, 'Maria da Silva', { termos: ['crefisa'] });
+  assert.deepEqual(r.filter((p) => p.citaCliente).map((p) => p.numero), ['0000001-11.2026.8.05.0001', '0000002-22.2026.8.05.0001']);
+  assert.equal(processosDoNome(items, 'Maria da Silva').filter((p) => p.citaCliente).length, 0);
+});

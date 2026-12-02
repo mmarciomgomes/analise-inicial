@@ -8,8 +8,6 @@ import { E, U, paginasDoSegmento } from '../lib/contexto.mjs';
 const ANEXOS_UTEIS = ['procuracao', 'documento_identidade', 'comprovante_residencia', 'declaracao_residencia_terceiro', 'extrato_inss', 'extrato_bancario', 'contrato', 'relatorio_scr', 'extrato_spc_serasa', 'print_serasa_limpa_nome', 'decisao_judicial',
   // a notificação extrajudicial e o B.O. costumam trazer a data/nº do contrato que a inicial omite
   'reclamacao_administrativa', 'boletim_ocorrencia'];
-// peças que só o cliente produz (subsídios): nunca vêm do autor
-const TIPOS_DO_CLIENTE = ['tela_sag', 'trilha_contratacao', 'demonstrativo_credito', 'demonstrativo_debito', 'ret', 'tela_nfc', 'termo_refin'];
 
 export async function executar(ctx) {
   const { db, processo, analise } = ctx;
@@ -18,11 +16,13 @@ export async function executar(ctx) {
   const inicial = segs.filter((s) => s.tipo === 'peticao_inicial');
   if (!inicial.length) throw new Error('Ingestão sem petição inicial.');
 
-  // documentos que o cliente (Crefisa) mandou e foram anexados à pasta: não são prova do autor.
+  // documentos que o cliente mandou (subsídios) e foram anexados à pasta: não são prova do autor.
+  // Reconhecidos pelo tipo da peça (pacote.tiposPeca.doCliente) ou pelo nome do arquivo (pacote.documentosDoCliente).
   // Só servem para achar o número do contrato que a inicial descreve (contratoIdentificado).
   const nomeDoc = new Map((analise?.ingestao?.documentos || []).map((d) => [String(d.docId), d.nome || '']));
   const reCliente = ctx.pacote.documentosDoCliente ? new RegExp(ctx.pacote.documentosDoCliente, 'i') : null;
-  const doCliente = (s) => TIPOS_DO_CLIENTE.includes(s.tipo) || !!(reCliente && reCliente.test(nomeDoc.get(String(s.docId)) || ''));
+  const tiposDoCliente = ctx.pacote.tiposPeca?.doCliente || [];
+  const doCliente = (s) => tiposDoCliente.includes(s.tipo) || !!(reCliente && reCliente.test(nomeDoc.get(String(s.docId)) || ''));
 
   const partes = [];
   for (const s of inicial) partes.push({ docId: s.docId, titulo: 'PETIÇÃO INICIAL', paginas: await paginasDoSegmento(db, s) });
@@ -45,7 +45,7 @@ export async function executar(ctx) {
   const { dados: ficha, modelo } = await chamarEstruturado({
     sistema: `${ctx.pacote.prompts?.extracao || ''}\nEmpresas do cliente: ${(ctx.pacote.empresas || []).map((e) => `${e.nome} (CNPJ ${e.cnpj})`).join('; ')}.\nUse as marcas [[doc:ID]] e [[p.N]] para indicar doc e página de cada evidência.`,
     usuario: `Processo nº ${processo.numeroProcessoFull || processo.numeroProcesso}.\nCPF cadastrado no sistema para a parte contrária: ${processo.extraFields?.documentoOutraParte || 'não informado'}.\n\n${texto}`,
-    nome: 'registrar_ficha', descricao: 'Registra a Ficha da Inicial', schema: schemaFicha, registrarUso: ctx.registrarUso,
+    nome: 'registrar_ficha', descricao: 'Registra a Ficha da Inicial', schema: schemaFicha(ctx.pacote), registrarUso: ctx.registrarUso,
   });
 
   // a leitura não casou o contrato, mas o cliente mandou documentos de um contrato só e a inicial narra um só: é ele
