@@ -320,6 +320,8 @@ export async function executar(ctx) {
     alertas, em: new Date(),
   };
   await ctx.salvar({ diligencias });
-  await E.enfileirar(db, { codigoEscritorio: processo.codigoEscritorio, idProcesso: processo._id, etapa: 'triagem', prioridade: Math.min(3, ctx.job?.prioridade ?? 3) });
+  // refazer só as diligências (ex.: nova busca no DJEN) não relê a inicial: a triagem reaplica as regras sobre a leitura gravada
+  const somenteRegras = !!ctx.job?.payload?.somenteRegras;
+  await E.enfileirar(db, { codigoEscritorio: processo.codigoEscritorio, idProcesso: processo._id, etapa: 'triagem', prioridade: Math.min(3, ctx.job?.prioridade ?? 3), ...(somenteRegras ? { payload: { somenteRegras: true } } : {}) });
   return { outrasAcoes: outras.length, alertas: alertas.length };
 }
