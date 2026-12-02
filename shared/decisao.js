@@ -71,8 +71,14 @@ function empresasNoTexto(texto, pacote) {
 function derivarProduto(fichaP, triagemLLM) {
   const doLLM = triagemLLM?.produto;
   if (doLLM && doLLM !== 'nao_identificado') return doLLM;
-  const c = Array.isArray(fichaP?.contratos) ? fichaP.contratos.find((x) => x?.produto) : null;
-  return c?.produto || null;
+  const contratos = Array.isArray(fichaP?.contratos) ? fichaP.contratos : [];
+  // o contrato identificado manda; sem ele, só quando todos os contratos citados são do mesmo produto
+  // (superendividamento lista dívidas de vários credores: o consignado de outro banco não define o polo da Crefisa)
+  const numId = soDigitos(fichaP?.contratoIdentificado?.numero);
+  const ident = numId ? contratos.find((x) => x?.produto && soDigitos(x.numero) === numId) : null;
+  if (ident) return ident.produto;
+  const produtos = new Set(contratos.map((x) => x?.produto).filter((p) => p && p !== 'outro'));
+  return produtos.size === 1 ? [...produtos][0] : null;
 }
 
 function idsTaxonomia(pacote) {
@@ -132,7 +138,8 @@ const casaPrefixo = (tese, prefixos) => (prefixos || []).some((p) => tese === p 
 /**
  * Políticas de enquadramento do pacote (pacote.politicasTriagem), aplicadas em ordem sobre as teses da leitura.
  * Cada política: { id, quando: {...}, acoes: {...}, alerta: { nivel, texto, seMudou } }.
- *   quando: pedidosSomente[] (todos os pedidos estão na lista), pedidosIncluem[] (todos presentes), principalEm[] /
+ *   quando: pedidosSomente[] (todos os pedidos estão na lista), pedidosIncluem[] (todos presentes), tesesEm[] (prefixos de
+ *           qualquer tese, principal ou subsidiária), principalEm[] /
  *           semPrincipalEm[] (prefixos de tese principal), reconhecimentoEm[] (resposta "reconhece a contratação"),
  *           excetoSeAplicada[] (ids de políticas que, se aplicadas, impedem esta)
  *   acoes:  remover { prefixos?, papel?, excetoPrefixos? }, manterSomente[], promover[] (viram principal),
@@ -147,6 +154,7 @@ function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null } = {})
     if (q.excetoSeAplicada?.some((id) => aplicadas.has(id))) continue;
     if (q.pedidosSomente && !pedidos.every((t) => q.pedidosSomente.includes(t))) continue;
     if (q.pedidosIncluem && !q.pedidosIncluem.every((t) => pedidos.includes(t))) continue;
+    if (q.tesesEm && !base.teses.some((t) => casaPrefixo(t.tese, q.tesesEm))) continue;
     if (q.principalEm && !principais().some((t) => casaPrefixo(t.tese, q.principalEm))) continue;
     if (q.semPrincipalEm && principais().some((t) => casaPrefixo(t.tese, q.semPrincipalEm))) continue;
     if (q.reconhecimentoEm && !q.reconhecimentoEm.includes(reconhece)) continue;

@@ -101,6 +101,32 @@ async function abrirNovos() {
   }
 }
 
+// documentos anexados depois da leitura (inicial, contratos e trilhas do cliente...): refaz a análise ainda não aprovada.
+// Espera 10 min sem upload novo para não reabrir no meio de uma remessa.
+const REABRIR_ESTADOS = [E.ESTADOS.AGUARDANDO_REVISAO_TRIAGEM, E.ESTADOS.ERRO];
+async function reabrirComDocumentosNovos() {
+  const agora = Date.now();
+  const recentes = await db.collection('documentosAnexados').aggregate([
+    { $match: { cadastradoEm: { $gte: new Date(agora - 3 * 86400000) }, origem: { $nin: ['subsidio', 'analise-minuta'] } } },
+    { $group: { _id: '$idProcesso', ultimo: { $max: '$cadastradoEm' } } },
+    { $match: { ultimo: { $lte: new Date(agora - 10 * 60000) } } },
+  ]).toArray();
+  for (const r of recentes) {
+    const a = await db.collection('analiseInicial').findOne(
+      { idProcesso: r._id, estado: { $in: REABRIR_ESTADOS }, 'triagem.aprovada': { $ne: true } },
+      { projection: { codigoEscritorio: 1, 'ingestao.em': 1, atualizadoEm: 1 } },
+    );
+    if (!a) continue;
+    const lidoEm = a.ingestao?.em || a.atualizadoEm;
+    if (lidoEm && new Date(lidoEm) >= r.ultimo) continue;
+    const pendente = await db.collection('analiseJobs').findOne({ idProcesso: r._id, status: { $in: ['queued', 'running'] } }, { projection: { _id: 1 } });
+    if (pendente) continue;
+    await E.enfileirar(db, { codigoEscritorio: a.codigoEscritorio, idProcesso: r._id, etapa: 'ingestao', prioridade: 5, payload: { automatico: true, motivo: 'documentos novos' } });
+    await E.setEstado(db, r._id, E.ESTADOS.NA_FILA, { automatico: true, motivo: 'documentos novos' });
+    log(`reaberta por documentos novos ${r._id}`);
+  }
+}
+
 function agendar(nome, fn, ms) {
   let rodando = false;
   const tick = async () => {
@@ -121,6 +147,7 @@ if (TESTE) {
   process.exit(0);
 } else {
   agendar('abertura', abrirNovos, 5 * 60 * 1000);
+  agendar('documentos novos', reabrirComDocumentosNovos, 5 * 60 * 1000);
   agendar('lembretes', () => subsidios.lembretes(db, log), 60 * 60 * 1000);
   loopFila();
   const sair = async () => { log('encerrando'); await client.close().catch(() => {}); process.exit(0); };

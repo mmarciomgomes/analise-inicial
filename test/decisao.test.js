@@ -39,6 +39,15 @@ test('polo: empréstimo pessoal ajuizado contra o Banco Crefisa = retificação 
   assert.ok(dec.preliminares.some((p) => p.preliminar === 'retificacao_polo_passivo'));
 });
 
+test('polo: superendividamento com dívidas de vários produtos e Crefisa S/A no polo = sem retificação', () => {
+  const ficha = fichaBase({
+    poloPassivo: [{ nome: 'Banco Santander S.A.', cnpj: '90.400.888/1144-07' }, { nome: 'CREFISA S.A.', cnpj: '60.779.196/0001-96' }],
+    contratos: [{ produto: 'consignado' }, { produto: 'cartao' }, { produto: null }],
+  });
+  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM: { produto: 'nao_identificado', teses: [{ tese: 'superendividamento', papel: 'principal' }] }, diligencias: {}, hoje: HOJE });
+  assert.ok(!dec.preliminares.some((p) => p.preliminar === 'retificacao_polo_passivo'));
+});
+
 test('empresasNoPolo: "BANCO CREFISA S/A" não vira CFI por apelido', () => {
   assert.deepEqual(D.empresasNoPolo({ poloPassivo: [{ nome: 'BANCO CREFISA S/A' }] }, pacote), ['banco']);
   assert.deepEqual(D.empresasNoPolo({ poloPassivo: [{ nome: 'CREFISA S/A CREDITO FINANCIAMENTO E INVESTIMENTOS' }] }, pacote), ['cfi']);
@@ -105,6 +114,18 @@ test('desconto em conta de benefício social como principal: é a única tese', 
   assert.equal(padrao.teses.length, 2);
 });
 
+test('desconto padrão: cancelamento do débito automático sai; pedido expresso de cancelamento do contrato reconhecido entra (5.1, 7, 15)', () => {
+  const pedidos = [{ tipo: 'cancelamento_debito_automatico' }, { tipo: 'repeticao_em_dobro' }];
+  const triagemLLM = { produto: 'pessoal', respostas: { reconheceContratacao: 'sim' }, teses: [{ tese: 'cancelamento_debito', papel: 'principal' }, { tese: 'desconto.padrao', papel: 'subsidiaria' }] };
+  const dec = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }], pedidos }), triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(dec.teses.map((t) => `${t.tese}/${t.papel}`), ['desconto.padrao/principal']);
+  const comCancel = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }], pedidos: [...pedidos, { tipo: 'cancelamento_contrato' }] }), triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(comCancel.teses.map((t) => `${t.tese}/${t.papel}`), ['desconto.padrao/principal', 'cancelamento_contrato/subsidiaria']);
+  // só cancelamento do débito (sem desconto padrão): fica
+  const soDebito = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }], pedidos }), triagemLLM: { ...triagemLLM, teses: [{ tese: 'cancelamento_debito', papel: 'principal' }] }, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(soDebito.teses.map((t) => t.tese), ['cancelamento_debito']);
+});
+
 test('fraude no Juizado Especial: preliminar de incompetência; fora do juizado ou sem fraude, não', () => {
   const capaJec = { capa: { tipoProcedimento: 'Procedimento do Juizado Especial Cível' } };
   const fraude = { produto: 'pessoal', teses: [{ tese: 'fraude', papel: 'principal', confianca: 0.9 }] };
@@ -147,24 +168,16 @@ test('outro cliente: pacote sem políticas nem troca de subsídio não sofre os 
   assert.equal(crefisa.teses.find((t) => t.papel === 'principal')?.tese, 'fraude');
 });
 
-test('campo do benefício: nome genérico e o antigo (fichas já gravadas) valem', () => {
-  const polo = [{ nome: 'CREFISA S.A. CRÉDITO, FINANCIAMENTO E INVESTIMENTOS' }, { nome: 'BANCO CREFISA S.A.', cnpj: '61.033.106/0001-86' }];
-  const triagemLLM = { produto: 'pessoal', teses: [{ tese: 'fraude', papel: 'principal', confianca: 0.9 }] };
-  const novo = D.decidirTriagem({ pacote, ficha: fichaBase({ autor: { nome: 'X', recebeBeneficioPorEmpresaDoCliente: { valor: true } }, poloPassivo: polo }), triagemLLM, diligencias: {}, hoje: HOJE });
-  assert.ok(novo.teses.some((t) => t.tese === 'mero_pagador'));
-});
-
-test('mero pagador: Banco Crefisa no polo só por pagar o benefício, em empréstimo pessoal (10)', () => {
+test('mero pagador: empréstimo da própria Crefisa com benefício no Banco Crefisa não é mero pagador (10)', () => {
   const ficha = fichaBase({
-    autor: { nome: 'JOÃO', recebeBeneficioPeloBancoCrefisa: { valor: true, pagina: 3 } },
-    poloPassivo: [{ nome: 'CREFISA S.A. CRÉDITO, FINANCIAMENTO E INVESTIMENTOS' }, { nome: 'BANCO CREFISA S.A.', cnpj: '61.033.106/0001-86' }],
+    autor: { nome: 'JOÃO', recebeBeneficioPorEmpresaDoCliente: { valor: true, pagina: 3 } },
+    poloPassivo: [{ nome: 'BANCO CREFISA S.A.', cnpj: '61.033.106/0001-86' }],
+    contratos: [{ produto: 'pessoal' }],
   });
   const triagemLLM = { produto: 'pessoal', teses: [{ tese: 'fraude', papel: 'principal', confianca: 0.9 }] };
   const dec = D.decidirTriagem({ pacote, ficha, triagemLLM, diligencias: {}, hoje: HOJE });
-  assert.ok(dec.teses.some((t) => t.tese === 'mero_pagador'));
-  assert.ok(dec.teses.some((t) => t.tese === 'fraude' && t.papel === 'principal'));
-  const soCfi = D.decidirTriagem({ pacote, ficha: { ...ficha, poloPassivo: [ficha.poloPassivo[0]] }, triagemLLM, diligencias: {}, hoje: HOJE });
-  assert.ok(!soCfi.teses.some((t) => t.tese === 'mero_pagador'));
+  assert.ok(!dec.teses.some((t) => t.tese === 'mero_pagador'));
+  assert.ok(dec.preliminares.some((p) => p.preliminar === 'retificacao_polo_passivo'));
 });
 
 test('fraude e revisional não ficam principais juntas (cap. 15)', () => {
