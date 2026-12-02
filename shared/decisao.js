@@ -365,7 +365,19 @@ function enquadrarRelacao(acao, comp) {
   return null;
 }
 
+// conexão informada pelo usuário (consulta do CPF no tribunal) vale sobre a encontrada pela busca automática:
+// marcada => os processos que ele digitou; desmarcada => nenhuma. Sem informação manual, fica a automática.
+function conexaoEfetiva(analise) {
+  const m = analise?.conexaoManual;
+  if (!m) return analise?.diligencias?.conexao || [];
+  if (!m.marcada) return [];
+  const auto = new Map((analise?.diligencias?.conexao || []).map((x) => [soDigitos(x.numero), x]));
+  return (m.processos || []).map((n) => auto.get(soDigitos(n)) || { numero: n, origem: 'manual' });
+}
+const diligenciasEfetivas = (analise) => ({ ...(analise?.diligencias || {}), conexao: conexaoEfetiva(analise) });
+
 module.exports = {
+  conexaoEfetiva, diligenciasEfetivas,
   fichaPlana, empresasNoPolo, empresasNoTexto, derivarProduto, subsidiosDaMatriz, montarFatos,
   decidirTriagem, decidirParecer, precisaRevisao, escolherContrato,
   preClassificarAcoes, enquadrarRelacao, nomeTese, nomePreliminar, hojeISO, v,

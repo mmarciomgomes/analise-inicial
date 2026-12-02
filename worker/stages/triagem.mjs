@@ -13,7 +13,7 @@ export async function leituraLLM(ctx) {
   const tax = pacote.taxonomia || {};
   const ids = (tax.teses || []).map((t) => t.id);
   const ficha = D.fichaPlana(analise.ficha || {});
-  const dil = analise.diligencias || {};
+  const dil = D.diligenciasEfetivas(analise);
   const { dados, modelo } = await chamarEstruturado({
     sistema: `${pacote.prompts?.triagem || ''}\n\n=== MANUAL (${pacote.versao}) ===\n${pacote.manualTexto || ''}`,
     usuario: [
@@ -33,7 +33,7 @@ export async function leituraLLM(ctx) {
 
 export function decidir(ctx, triagemLLM) {
   const { analise, pacote, config } = ctx;
-  const diligencias = analise.diligencias || {};
+  const diligencias = D.diligenciasEfetivas(analise);
   const dec = D.decidirTriagem({ pacote, ficha: analise.ficha, triagemLLM, diligencias, hoje: new Date() });
   dec.alertas.push(...(diligencias.alertas || []).map((a) => ({ ...a, regra: a.regra || 'diligencias' })));
   dec.precisaRevisao = D.precisaRevisao(dec, triagemLLM, config.revisao);

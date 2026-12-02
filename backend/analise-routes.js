@@ -224,6 +224,27 @@ function registerAnaliseRoutes(app, { getDb, baixarArquivo } = {}) {
     res.json({ ok: true, ...r1 });
   }));
 
+  // conexão informada pelo usuário (consulta do CPF no tribunal): vale sobre a busca automática em toda a esteira.
+  // Com a triagem já lida, refaz só as regras (preliminares de conexão, abuso e gratuidade); depois da aprovação,
+  // a triagem só avisa as preliminares novas e o parecer/minuta já usam a informação.
+  r.post('/conexao', wrap(async (req, res) => {
+    const db = await getDb();
+    const ce = await exigirHabilitado(db, req.body.codigoEscritorio);
+    const proc = await processoDoEscritorio(db, ce, req.body.idProcesso);
+    const a = await db.collection('analiseInicial').findOne({ idProcesso: proc._id }, { projection: { 'triagem.llm': 1 } });
+    if (!a) throw erro(404, 'Análise não iniciada.');
+    const marcada = req.body.marcada === true;
+    const processos = [...new Set(String(req.body.processos || '').split(/[\s,;]+/).map(U.soDigitos).filter(Boolean))];
+    const invalidos = processos.filter((n) => !U.numeroCnjValido(n));
+    if (invalidos.length) throw erro(400, `Número de processo inválido (confira o CNJ completo, 20 dígitos): ${invalidos.map(U.formatarCnj).join(', ')}`);
+    if (marcada && !processos.length) throw erro(400, 'Informe o(s) número(s) do(s) processo(s) conexo(s).');
+    const conexaoManual = { marcada, processos: marcada ? processos.map(U.formatarCnj) : [], por: oid(req.body.userId), em: new Date() };
+    await db.collection('analiseInicial').updateOne({ idProcesso: proc._id }, { $set: { conexaoManual } });
+    let r1 = {};
+    if (a.triagem?.llm) r1 = await E.enfileirar(db, { codigoEscritorio: ce, idProcesso: proc._id, etapa: 'triagem', payload: { somenteRegras: true, motivo: 'conexão informada' }, criadoPor: req.body.userId, prioridade: 1 });
+    res.json({ ok: true, conexaoManual, ...r1 });
+  }));
+
   // o advogado subiu o pedido no sistema do cliente (Crefisa): registra o envio e passa a aguardar o retorno
   r.post('/subsidios-enviado', wrap(async (req, res) => {
     const db = await getDb();

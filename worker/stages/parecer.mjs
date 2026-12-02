@@ -53,7 +53,7 @@ export async function executar(ctx) {
     contratadoPeloRepresentante: v(leitura.contrato?.contratadoPeloRepresentante) ?? null,
   };
   const decJud = await decisaoJudicial(ctx);
-  const decisao = D.decidirParecer({ pacote, ficha: analise.ficha, triagemLLM: analise.triagem?.llm, diligencias: analise.diligencias, decisaoTriagem: aprovada, sag, contrato, decisaoJudicial: decJud || {}, hoje: new Date() });
+  const decisao = D.decidirParecer({ pacote, ficha: analise.ficha, triagemLLM: analise.triagem?.llm, diligencias: D.diligenciasEfetivas(analise), decisaoTriagem: aprovada, sag, contrato, decisaoJudicial: decJud || {}, hoje: new Date() });
   if (!leitura.sag?.consultado) decisao.alertas.push({ nivel: 'atencao', texto: `Sem telas do ${pacote.rotulos?.sistemaContratos || 'sistema do cliente'}: prescrição e "não é cliente" não puderam ser avaliadas.`, regra: 'parecer' });
   if (decisao.teses.some((t) => String(t.tese).startsWith('revisional')) && v(leitura.contrato?.taxaMensal)) {
     decisao.alertas.push({ nivel: 'info', texto: `Revisional: taxa contratada ${v(leitura.contrato.taxaMensal)}% a.m. — rodar o motor de cálculo contra a taxa média do Bacen da modalidade e do período.`, regra: 'parecer' });
@@ -63,7 +63,7 @@ export async function executar(ctx) {
     sistema: `${pacote.prompts?.parecer || ''}\n\n=== MANUAL (${pacote.versao}) ===\n${pacote.manualTexto || ''}`,
     usuario: JSON.stringify({
       ficha: { autor: ficha.autor, contratos: ficha.contratos, fatos: ficha.fatos, pedidos: ficha.pedidos },
-      diligencias: { conexao: analise.diligencias?.conexao, litispendencia: analise.diligencias?.litispendencia, coisaJulgada: analise.diligencias?.coisaJulgada, advogado: analise.diligencias?.advogado },
+      diligencias: { conexao: D.conexaoEfetiva(analise), litispendencia: analise.diligencias?.litispendencia, coisaJulgada: analise.diligencias?.coisaJulgada, advogado: analise.diligencias?.advogado },
       leituraSubsidios: leitura,
       decisaoRegras: { teses: decisao.teses, preliminares: decisao.preliminares, poloPassivo: decisao.poloPassivo, prescricao: decisao.campos?.prescricao || null, juntar: decisao.juntar, naoJuntar: decisao.bloqueados, acordo: decisao.acordo, alertas: decisao.alertas, contrato },
       decisaoJudicial: decJud,

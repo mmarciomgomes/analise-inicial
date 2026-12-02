@@ -83,7 +83,7 @@ export async function executar(ctx) {
     reuNome: polo.empresa || (ficha.poloPassivo || [])[0]?.nome || '', reuCnpj: polo.cnpj || (ficha.poloPassivo || [])[0]?.cnpj || '',
     autor: ficha.autor?.nome || processo.ativo?.nome || '', numeroProcesso: processo.numeroProcessoFull || processo.numeroProcesso,
     sinteseFatos: fatos.sinteseFatos,
-    processosConexos: (analise.diligencias?.conexao || []).map((x) => x.numero).join(', '),
+    processosConexos: D.conexaoEfetiva(analise).map((x) => x.numero).join(', '),
     processosLitispendencia: (analise.diligencias?.litispendencia || []).map((x) => x.numero).join(', '),
     processosCoisaJulgada: (analise.diligencias?.coisaJulgada || []).map((x) => x.numero).join(', '),
     poloCorretoNome: polo.empresa || '', poloCorretoCnpj: polo.cnpj || '',

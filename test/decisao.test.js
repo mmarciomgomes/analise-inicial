@@ -146,6 +146,16 @@ test('telas do SAG: vários contratos do cliente sem identificado listam todos; 
   assert.match(tela(fichaBase({ contratos: [{ numero: '524286827', produto: 'consignado' }, { numero: '559849137', produto: 'pessoal' }] })), /todos os contratos/);
 });
 
+test('conexão informada pelo usuário vale sobre a automática e gera as preliminares (1.2 a 1.4)', () => {
+  const auto = { diligencias: { conexao: [{ numero: '0000001-91.2026.8.26.0100', origem: 'djen' }] } };
+  assert.equal(D.conexaoEfetiva(auto).length, 1);
+  assert.deepEqual(D.conexaoEfetiva({ ...auto, conexaoManual: { marcada: false } }), []);
+  const manual = { diligencias: {}, conexaoManual: { marcada: true, processos: ['1234567-89.2025.8.26.0100'] } };
+  assert.deepEqual(D.conexaoEfetiva(manual).map((x) => x.numero), ['1234567-89.2025.8.26.0100']);
+  const dec = D.decidirTriagem({ pacote, ficha: fichaBase(), triagemLLM: { produto: 'consignado', teses: [{ tese: 'revisional.consignado', papel: 'principal' }] }, diligencias: D.diligenciasEfetivas(manual), hoje: HOJE });
+  assert.ok(['conexao', 'abuso_direito_demandar'].every((id) => dec.preliminares.some((p) => p.preliminar === id)));
+});
+
 test('fraude no Juizado Especial: preliminar de incompetência; fora do juizado ou sem fraude, não', () => {
   const capaJec = { capa: { tipoProcedimento: 'Procedimento do Juizado Especial Cível' } };
   const fraude = { produto: 'pessoal', teses: [{ tese: 'fraude', papel: 'principal', confianca: 0.9 }] };

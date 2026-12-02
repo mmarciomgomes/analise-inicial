@@ -289,7 +289,11 @@ export async function executar(ctx) {
     try {
       const r = await outrasAcoesNoDjen(ctx, nomeAutor);
       doDjen = r.lista;
-      djenParte = { estado: r.semResultado ? 'sem_resultado' : 'concluido', nomeBuscado: nomeAutor, processos: doDjen.length, processosDoNome: r.totalDoNome, termosCliente: ctx.pacote.djen?.termosCliente || [], truncado: r.truncado, inconclusivo: r.inconclusivo, em: new Date() };
+      djenParte = {
+        estado: r.semResultado ? 'sem_resultado' : 'concluido', nomeBuscado: nomeAutor, processos: doDjen.length, processosDoNome: r.totalDoNome, termosCliente: ctx.pacote.djen?.termosCliente || [], truncado: r.truncado, inconclusivo: r.inconclusivo, em: new Date(),
+        // para o usuário conferir (referência; o nome pode ser de homônimo)
+        lista: doDjen.slice(0, 50).map(({ numero, tribunal, orgaoJulgador, classe, partes, dataUltimoMovimento, link, comunicacoes }) => ({ numero, tribunal, orgaoJulgador, classe, partes, dataUltimoMovimento, link, comunicacoes })),
+      };
       if (doDjen.length && (r.truncado || r.inconclusivo)) alertas.push({ nivel: 'info', regra: 'djen', texto: 'DJEN: a parte tem muitas comunicações (a API limita a 10.000 e a busca foi cortada); a lista de processos pode estar incompleta.' });
     } catch (e) {
       djenParte = { estado: 'erro', erro: String(e.message).slice(0, 300), em: new Date() };
