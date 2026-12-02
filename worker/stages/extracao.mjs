@@ -26,14 +26,19 @@ export async function executar(ctx) {
 
   const partes = [];
   for (const s of inicial) partes.push({ docId: s.docId, titulo: 'PETIÇÃO INICIAL', paginas: await paginasDoSegmento(db, s) });
+  // dos documentos do cliente, a 1ª página de cada um (número, data, valor, parcelas). Qualquer tipo: o resumo de
+  // operações vem classificado como demonstrativo ou RET, e o nome do arquivo já traz o número do contrato.
+  // Vêm logo depois da inicial: no fim, o limite de texto os cortava quando havia muitos extratos.
+  const vistos = new Set();
+  for (const s of segs.filter((x) => doCliente(x))) {
+    if (vistos.has(String(s.docId)) || vistos.size >= 20) continue;
+    vistos.add(String(s.docId));
+    const pags = await paginasDoSegmento(db, { ...s, paginaFinal: s.paginaInicial });
+    partes.push({ docId: s.docId, titulo: `DOCUMENTO DO CLIENTE (só para contratoIdentificado): ${nomeDoc.get(String(s.docId)) || s.tipo}`, paginas: pags.map((p) => ({ ...p, texto: p.texto.slice(0, 1500) })) });
+  }
   for (const s of segs.filter((x) => ANEXOS_UTEIS.includes(x.tipo) && !doCliente(x))) {
     const pags = await paginasDoSegmento(db, { ...s, paginaFinal: Math.min(s.paginaFinal, s.paginaInicial + 2) });
     partes.push({ docId: s.docId, titulo: `ANEXO: ${s.tipo}`, paginas: pags.map((p) => ({ ...p, texto: p.texto.slice(0, 5000) })) });
-  }
-  // dos documentos do cliente, só a 1ª página dos contratos e resumos de operação (número, data, valor, parcelas)
-  for (const s of segs.filter((x) => doCliente(x) && ['contrato', 'demonstrativo_credito', 'tela_sag', 'outro'].includes(x.tipo)).slice(0, 15)) {
-    const pags = await paginasDoSegmento(db, { ...s, paginaFinal: s.paginaInicial });
-    partes.push({ docId: s.docId, titulo: `DOCUMENTO DO CLIENTE (só para contratoIdentificado): ${nomeDoc.get(String(s.docId)) || s.tipo}`, paginas: pags.map((p) => ({ ...p, texto: p.texto.slice(0, 2500) })) });
   }
   const texto = textoComMarcadores(partes, 160000);
 

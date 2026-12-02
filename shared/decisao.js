@@ -189,7 +189,9 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
   for (const s of dec.subsidios) if (!daMatriz.some((x) => x.item === s.item)) daMatriz.push({ item: s.item, origem: `regra:${s.regra}` });
   // contrato discutido já identificado (número na inicial ou casado com os documentos do cliente):
   // as telas do SAG são só desse contrato, não de todos os do CPF
-  const numeroDiscutido = fatos.ficha?.contratoIdentificado?.numero || (fatos.ficha?.contratos || []).find((c) => c?.numero)?.numero;
+  // número de verdade tem 6+ dígitos ("nº 01" é ordinal da inicial, não contrato)
+  const numeroValido = (n) => soDigitos(n).length >= 6;
+  const numeroDiscutido = [fatos.ficha?.contratoIdentificado?.numero, ...(fatos.ficha?.contratos || []).map((c) => c?.numero)].find(numeroValido);
   if (numeroDiscutido) {
     for (const x of daMatriz) if (/^Telas do SAG com todos os contratos/i.test(x.item)) x.item = `Telas do SAG do contrato nº ${numeroDiscutido} (data de celebração, último pagamento e status)`;
   }
