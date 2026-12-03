@@ -142,12 +142,13 @@ const casaPrefixo = (tese, prefixos) => (prefixos || []).some((p) => tese === p 
  *           qualquer tese, principal ou subsidiária), principalEm[] /
  *           semPrincipalEm[] (prefixos de tese principal), reconhecimentoEm[] (resposta "reconhece a contratação"),
  *           excetoSeAplicada[] (ids de políticas que, se aplicadas, impedem esta),
- *           contratoPrefixos[] (algum contrato discutido — o identificado ou os citados na inicial — começa assim)
+ *           contratoPrefixos[] (algum contrato discutido — o identificado ou os citados na inicial — começa assim),
+ *           fatosSemTexto (regex, sem distinguir maiúsculas: o resumo dos fatos da inicial não a menciona)
  *   acoes:  remover { prefixos?, papel?, excetoPrefixos? }, manterSomente[], promover[] (viram principal),
  *           rebaixarPrincipais (todas as principais viram subsidiárias), garantir { tese, papel, motivo, sePrefixoAusente?, inicio? }
  *   texto do alerta aceita {removidas} e {antes}.
  */
-function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null, contratos = [] } = {}) {
+function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null, contratos = [], fatos = '' } = {}) {
   const aplicadas = new Set();
   const principais = () => base.teses.filter((t) => t.papel === 'principal');
   for (const pol of pacote?.politicasTriagem || []) {
@@ -160,6 +161,7 @@ function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null, contra
     if (q.semPrincipalEm && principais().some((t) => casaPrefixo(t.tese, q.semPrincipalEm))) continue;
     if (q.reconhecimentoEm && !q.reconhecimentoEm.includes(reconhece)) continue;
     if (q.contratoPrefixos && !contratos.some((c) => q.contratoPrefixos.some((p) => c.startsWith(p)))) continue;
+    if (q.fatosSemTexto && new RegExp(q.fatosSemTexto, 'i').test(fatos)) continue;
     aplicadas.add(pol.id);
 
     const a = pol.acoes || {};
@@ -211,6 +213,7 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
     pedidos: (ficha?.pedidos || []).map((p) => p?.tipo),
     reconhece: triagemLLM?.respostas?.reconheceContratacao,
     contratos: [v(ficha?.contratoIdentificado?.numero), ...(ficha?.contratos || []).map((c) => v(c?.numero))].map(soDigitos).filter(Boolean),
+    fatos: JSON.stringify(fichaPlana(ficha?.fatos || {})).normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
   });
   // modalidade da fraude pelos documentos do cliente (extração): a tese-mãe genérica ("fraude") vira a do canal do contrato
   const mf = ficha?.modalidadeFraude;

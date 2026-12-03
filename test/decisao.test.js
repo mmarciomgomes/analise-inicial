@@ -84,7 +84,7 @@ test('ação só de exibição: fraude subsidiária é descartada; com pedido de
 
 test('sem reconhecer a contratação e pedindo nulidade: principal vira fraude; com contrato admitido, não', () => {
   const pedidos = [{ tipo: 'declaratoria_inexistencia' }, { tipo: 'repeticao_em_dobro' }, { tipo: 'cancelamento_debito_automatico' }];
-  const ficha = fichaBase({ poloPassivo: [{ nome: 'CREFISA S/A CFI', cnpj: '60.779.196/0001-96' }], pedidos });
+  const ficha = fichaBase({ poloPassivo: [{ nome: 'CREFISA S/A CFI', cnpj: '60.779.196/0001-96' }], pedidos, fatos: { resumo: 'Descontos na conta do Bolsa Família.' } });
   const teses = [{ tese: 'cancelamento_contrato', papel: 'principal', confianca: 0.8 }, { tese: 'desconto.conta', papel: 'principal', confianca: 0.8 }];
   const dec = D.decidirTriagem({ pacote, ficha, triagemLLM: { produto: 'pessoal', respostas: { reconheceContratacao: 'nao_informado' }, teses }, diligencias: {}, hoje: HOJE });
   assert.deepEqual(dec.teses.filter((t) => t.papel === 'principal').map((t) => t.tese), ['fraude']);
@@ -108,15 +108,20 @@ test('negativação: parte que nega a contratação => fraude + negativação; s
 });
 
 test('desconto em conta de benefício social como principal: acumula só revisional e cancelamento do débito, se pedidos', () => {
+  const bf = { resumo: 'Descontos direto na conta que recebe o Bolsa Família.' };
   const triagemLLM = { produto: 'pessoal', teses: [{ tese: 'desconto.conta', papel: 'principal', confianca: 0.9 }, { tese: 'cancelamento_debito', papel: 'subsidiaria' }, { tese: 'revisional.pessoal', papel: 'subsidiaria' }] };
-  const dec = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }] }), triagemLLM, diligencias: {}, hoje: HOJE });
+  const dec = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }], fatos: bf }), triagemLLM, diligencias: {}, hoje: HOJE });
   assert.deepEqual(dec.teses.map((t) => t.tese), ['desconto.conta']);
   const pedidos = [{ tipo: 'revisao_juros' }, { tipo: 'cancelamento_debito_automatico' }];
-  const acumula = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }], pedidos }), triagemLLM: { produto: 'pessoal', teses: [{ tese: 'desconto.conta', papel: 'principal' }, { tese: 'desconto.padrao', papel: 'subsidiaria' }] }, diligencias: {}, hoje: HOJE });
+  const acumula = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }], pedidos, fatos: bf }), triagemLLM: { produto: 'pessoal', teses: [{ tese: 'desconto.conta', papel: 'principal' }, { tese: 'desconto.padrao', papel: 'subsidiaria' }] }, diligencias: {}, hoje: HOJE });
   assert.deepEqual(acumula.teses.map((t) => `${t.tese}/${t.papel}`).sort(), ['cancelamento_debito/subsidiaria', 'desconto.conta/principal', 'revisional.pessoal/subsidiaria']);
   // como subsidiária de desconto padrão, não mexe
-  const padrao = D.decidirTriagem({ pacote, ficha: fichaBase(), triagemLLM: { produto: 'pessoal', teses: [{ tese: 'desconto.padrao', papel: 'principal' }, { tese: 'desconto.conta', papel: 'subsidiaria' }] }, diligencias: {}, hoje: HOJE });
+  const padrao = D.decidirTriagem({ pacote, ficha: fichaBase({ fatos: bf }), triagemLLM: { produto: 'pessoal', teses: [{ tese: 'desconto.padrao', papel: 'principal' }, { tese: 'desconto.conta', papel: 'subsidiaria' }] }, diligencias: {}, hoje: HOJE });
   assert.equal(padrao.teses.length, 2);
+  // 5.2 é só para Bolsa Família: BPC na conta é desconto padrão
+  const bpc = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }], fatos: { resumo: 'Conta recebe o BPC da filha.' } }), triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(bpc.teses.filter((t) => t.papel === 'principal').map((t) => t.tese), ['desconto.padrao']);
+  assert.ok(!bpc.teses.some((t) => t.tese === 'desconto.conta'));
 });
 
 test('desconto padrão: cancelamento do débito automático sai; pedido expresso de cancelamento do contrato reconhecido entra (5.1, 7, 15)', () => {
