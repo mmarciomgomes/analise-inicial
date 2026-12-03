@@ -121,6 +121,9 @@ async function reabrirComDocumentosNovos() {
     if (lidoEm && new Date(lidoEm) >= r.ultimo) continue;
     const pendente = await db.collection('analiseJobs').findOne({ idProcesso: r._id, status: { $in: ['queued', 'running'] } }, { projection: { _id: 1 } });
     if (pendente) continue;
+    // ingestão que falhou não grava ingestao.em: sem isso, reabriria a cada ciclo com os mesmos documentos
+    const tentou = await db.collection('analiseJobs').findOne({ idProcesso: r._id, etapa: 'ingestao', createdAt: { $gte: r.ultimo } }, { projection: { _id: 1 } });
+    if (tentou) continue;
     await E.enfileirar(db, { codigoEscritorio: a.codigoEscritorio, idProcesso: r._id, etapa: 'ingestao', prioridade: 5, payload: { automatico: true, motivo: 'documentos novos' } });
     await E.setEstado(db, r._id, E.ESTADOS.NA_FILA, { automatico: true, motivo: 'documentos novos' });
     log(`reaberta por documentos novos ${r._id}`);
