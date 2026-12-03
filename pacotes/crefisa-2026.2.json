@@ -566,17 +566,20 @@
       {
         "id": "exibicao.pessoal",
         "nome": "Exibição – empréstimo pessoal",
-        "manual": "12.1"
+        "manual": "12.1",
+        "ficha": "EXIBIÇÃO COM INDICAÇÃO DE CONTRATO"
       },
       {
         "id": "exibicao.banco",
         "nome": "Exibição – documentos de banco/consignado",
-        "manual": "12.2"
+        "manual": "12.2",
+        "ficha": "EXIBIÇÃO COM INDICAÇÃO DE CONTRATO"
       },
       {
         "id": "exibicao.generica",
         "nome": "Exibição – pedido genérico",
-        "manual": "12.3"
+        "manual": "12.3",
+        "ficha": "EXIBIÇÃO PEDIDO GENÉRICO"
       },
       {
         "id": "saque_eletronico",

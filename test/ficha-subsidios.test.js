@@ -89,3 +89,9 @@ test('ficha de subsídios: preliminares como a equipe escreve, contrato no forma
   assert.match(t2, /PRELIMINARES: EXCLUSÃO DO BANCO\r\n/);
   assert.match(t2, /FATAL: AUD\. JUIZADO /);
 });
+
+test('ficha de subsídios: exibição com o nome de modelo da equipe', () => {
+  const ficha = (tese) => gerarFichaSubsidios({ pacote, processo: {}, analise: { triagem: { decisao: { teses: [{ tese, papel: 'principal' }] } } } });
+  assert.match(ficha('exibicao.pessoal'), /ASSUNTO\/MODELO: EXIBIÇÃO COM INDICAÇÃO DE CONTRATO\r\n/);
+  assert.match(ficha('exibicao.generica'), /ASSUNTO\/MODELO: EXIBIÇÃO PEDIDO GENÉRICO\r\n/);
+});
