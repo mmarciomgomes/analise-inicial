@@ -227,7 +227,7 @@ export async function enquadrarRelacoes(ctx, outrasAcoes) {
   const atual = { pedidos: ficha.pedidos, resumo: ficha.fatos?.resumo, contratos: ficha.contratos, poloPassivo: ficha.poloPassivo };
   const { dados } = await chamarEstruturado({
     sistema: `${pacote.prompts?.comparacao || ''}\nTrechos do manual:\n${(pacote.manualTexto || '').split('1.7 RETIFICA')[0].slice(-9000)}`,
-    usuario: `AÇÃO ATUAL (${processo.numeroProcessoFull || processo.numeroProcesso}):\n${JSON.stringify(atual)}\n\nOUTRAS AÇÕES DA MESMA PARTE CONTRA O GRUPO:\n${JSON.stringify(candidatos.map((c) => ({ numero: c.numero, partes: c.partes || `${c.ativo} X ${c.passivo}`, classe: c.classe, assunto: c.assunto, pedidos: c.pedidos, resumo: c.resumo, fase: c.fase, transitado: c.transitado, ultimoMovimento: c.dataUltimoMovimento || null, origem: c.origem })))}\n\nCompare cada uma com a atual. Use null quando não houver informação suficiente.`,
+    usuario: `AÇÃO ATUAL (${processo.numeroProcessoFull || processo.numeroProcesso}):\n${JSON.stringify(atual)}\n\nOUTRAS AÇÕES DA MESMA PARTE CONTRA O GRUPO:\n${JSON.stringify(candidatos.map((c) => ({ numero: c.numero, partes: c.ativo && c.passivo ? `${c.ativo} X ${c.passivo}` : c.partes || `${c.ativo || ''} X ${c.passivo || ''}`, classe: c.classe, assunto: c.assunto, pedidos: c.pedidos, resumo: c.resumo, fase: c.fase, transitado: c.transitado, ultimoMovimento: c.dataUltimoMovimento || null, origem: c.origem })))}\n\nCompare cada uma com a atual. Use null quando não houver informação suficiente.`,
     nome: 'registrar_comparacoes', descricao: 'Compara a ação atual com as outras', schema: schemaComparacao, registrarUso: ctx.registrarUso,
   });
   for (const c of candidatos) {
@@ -245,7 +245,9 @@ export function juntarOutrasAcoes(interna, externas) {
   for (const p of externas || []) {
     const k = U.soDigitos(p.numero);
     const ex = mapa.get(k);
-    mapa.set(k, ex ? { ...p, ...ex, transitado: p.transitado ?? ex.transitado, dataUltimoMovimento: p.dataUltimoMovimento, origem: 'interna+djen' } : { ...p, origem: 'djen' });
+    // campo vazio na base interna (ex.: passivo não cadastrado) não apaga o que veio do DJEN
+    const daInterna = ex && Object.fromEntries(Object.entries(ex).filter(([, x]) => x != null && x !== ''));
+    mapa.set(k, ex ? { ...p, ...daInterna, transitado: p.transitado ?? ex.transitado, dataUltimoMovimento: p.dataUltimoMovimento, origem: 'interna+djen' } : { ...p, origem: 'djen' });
   }
   return Array.from(mapa.values());
 }
