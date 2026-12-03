@@ -46,3 +46,10 @@ test('ficha de subsídios: sem audiência usa o prazo de contestação; sem pedi
   assert.match(t, /FATAL: 21\/01\/2027/);
   assert.match(t, /- Análise de fraude/);
 });
+
+test('ficha de subsídios: juizado pela capa do tribunal e sem analista quando ninguém aprovou', () => {
+  const a = { ...analise, ficha: { ...analise.ficha, processo: { juizo: { valor: 'Vara Cível da Comarca de Piripiri' } } }, diligencias: { capa: { orgaoJulgador: 'JECC Piripiri Sede Cível' } } };
+  const t = gerarFichaSubsidios({ pacote, processo: { novaPasta: '482047' }, analise: a, audiencia: { data: new Date('2026-12-09T11:30:00Z') } });
+  assert.match(t, /FATAL: AUD\. JUIZADO 9 de dezembro de 2026 às 08:30 h/);
+  assert.match(t, /ANALISADO POR: \r\n$/);
+});

@@ -31,10 +31,11 @@ function porExtenso(data, tz) {
   return `${Number(p.day)} de ${MESES[Number(p.month) - 1]} de ${p.year} às ${p.hour}:${p.minute} h`;
 }
 
-const ehJuizado = (processo, ficha) => /juizado|\bjec|\bjecc|\bjef\b/i.test(`${v(ficha?.processo?.juizo) || ''} ${processo?.comarca || ''} ${processo?.orgaoJulgador || ''}`);
+// a inicial às vezes é endereçada à "Vara Cível" e o tribunal a distribui ao juizado: vale também o órgão da capa
+const ehJuizado = (processo, ficha, capa) => /juizado|\bjec|\bjecc|\bjef\b/i.test(`${v(ficha?.processo?.juizo) || ''} ${processo?.comarca || ''} ${processo?.orgaoJulgador || ''} ${capa?.orgaoJulgador || ''}`);
 
-function fatal({ processo, ficha, audiencia, prazoContestacao, tz }) {
-  if (audiencia) return `AUD.${ehJuizado(processo, ficha) ? ' JUIZADO' : ''} ${porExtenso(audiencia.data || audiencia.dataLimite, tz)}`;
+function fatal({ processo, ficha, capa, audiencia, prazoContestacao, tz }) {
+  if (audiencia) return `AUD.${ehJuizado(processo, ficha, capa) ? ' JUIZADO' : ''} ${porExtenso(audiencia.data || audiencia.dataLimite, tz)}`;
   if (prazoContestacao) return dataBR(prazoContestacao, tz);
   return 'A CONFIRMAR';
 }
@@ -71,7 +72,7 @@ function gerarFichaSubsidios({ pacote, processo, analise, audiencia, prazoContes
   const docs = documentos(decisao, solicitacao);
   const linhas = [
     `PASTA: ${processo?.novaPasta || ''}`,
-    `FATAL: ${fatal({ processo, ficha, audiencia, prazoContestacao, tz })}`,
+    `FATAL: ${fatal({ processo, ficha, capa: analise?.diligencias?.capa, audiencia, prazoContestacao, tz })}`,
     `ASSUNTO/MODELO: ${teses.map((t) => rotulo(D.nomeTese(pacote, t.tese))).join(' + ') || '-'}`,
     `CONTRATO${cts.length > 1 ? '(S)' : ''}: ${cts.join(', ') || 'NÃO INFORMADO'}`,
     `PRELIMINARES: ${prel.join(' - ') || '-'}`,

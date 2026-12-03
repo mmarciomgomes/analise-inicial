@@ -264,7 +264,9 @@ function registerAnaliseRoutes(app, { getDb, baixarArquivo } = {}) {
       .sort({ dataFatal: 1, dataLimite: 1 }).limit(50).toArray();
     const contestacao = prazos.find((x) => /contesta/i.test(`${x.atividade || ''} ${x.comboDescricao || ''} ${x.descricao || ''} ${x.tipoPrazo || ''}`) && !/an[aá]lise/i.test(String(x.atividade || '')));
     const solicitacao = await db.collection('subsidiosSolicitacoes').findOne({ idProcesso: proc._id, tipo: 'subsidio', status: { $ne: 'substituido' } }, { sort: { criadoEm: -1 } });
-    const usuario = oid(req.query.userId) ? await db.collection('contatos').findOne({ _id: oid(req.query.userId) }, { projection: { name: 1 } }) : null;
+    // "analisado por" é quem aprovou a triagem (não quem abriu a tela); sem aprovação humana fica em branco
+    const aprovador = oid(analise.triagem?.aprovadaPor);
+    const usuario = aprovador ? await db.collection('contatos').findOne({ _id: aprovador }, { projection: { name: 1 } }) : null;
     const escritorio = await db.collection('escritorios').findOne({ _id: ce }, { projection: { uf: 1 } });
     const texto = F.gerarFichaSubsidios({
       pacote, processo: proc, analise, audiencia, solicitacao, analista: usuario?.name || '', ufEscritorio: escritorio?.uf,
