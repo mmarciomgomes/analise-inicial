@@ -8,7 +8,7 @@ const NOME_EXCLUIDO = /contesta|recibo|formul[aá]rio|procura[cç][aã]o|atos[ _
 
 // devolve o motivo de ficar de fora por padrão, ou null quando é candidato a fazer parte da inicial
 function motivoExclusao(doc) {
-  if (['subsidio', 'analise-minuta'].includes(doc?.origem)) return 'documento gerado/recebido pela própria análise';
+  if (['subsidio', 'analise-minuta', 'analise-ficha'].includes(doc?.origem)) return 'documento gerado/recebido pela própria análise';
   const pastas = (doc?.folderPathSegments || []).map(norm);
   const pasta = pastas.find((p) => PASTAS_EXCLUIDAS.has(p));
   if (pasta) return `pasta ${pasta}`;

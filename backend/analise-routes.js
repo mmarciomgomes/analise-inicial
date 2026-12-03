@@ -16,6 +16,7 @@ const express = require('express');
 const E = require('../shared/esteira');
 const U = require('../shared/util');
 const { motivoExclusao } = require('../shared/documentos');
+const F = require('../shared/ficha-subsidios');
 
 const { oid } = E;
 
@@ -134,7 +135,7 @@ function registerAnaliseRoutes(app, { getDb, baixarArquivo } = {}) {
     const db = await getDb();
     const ce = await exigirHabilitado(db, req.params.codigoEscritorio);
     const proc = await processoDoEscritorio(db, ce, req.params.idProcesso);
-    const docs = await db.collection('documentosAnexados').find({ idProcesso: proc._id, origem: { $nin: ['subsidio', 'analise-minuta'] } }).sort({ cadastradoEm: 1 }).toArray();
+    const docs = await db.collection('documentosAnexados').find({ idProcesso: proc._id, origem: { $nin: ['subsidio', 'analise-minuta', 'analise-ficha'] } }).sort({ cadastradoEm: 1 }).toArray();
     const atual = await db.collection('analiseInicial').findOne({ idProcesso: proc._id }, { projection: { documentosSelecionados: 1 } });
     const sel = atual?.documentosSelecionados ? new Set(atual.documentosSelecionados.map(String)) : null;
     res.json({
@@ -243,6 +244,65 @@ function registerAnaliseRoutes(app, { getDb, baixarArquivo } = {}) {
     let r1 = {};
     if (a.triagem?.llm) r1 = await E.enfileirar(db, { codigoEscritorio: ce, idProcesso: proc._id, etapa: 'triagem', payload: { somenteRegras: true, motivo: 'conexão informada' }, criadoPor: req.body.userId, prioridade: 1 });
     res.json({ ok: true, conexaoManual, ...r1 });
+  }));
+
+  // "SUBSÍDIOS.txt": roteiro da contestação que a equipe guarda em Documentos (gerado aqui, editável na tela)
+  r.get('/subsidios-ficha/:codigoEscritorio/:idProcesso', wrap(async (req, res) => {
+    const db = await getDb();
+    const ce = await exigirHabilitado(db, req.params.codigoEscritorio);
+    const proc = await processoDoEscritorio(db, ce, req.params.idProcesso);
+    const analise = await db.collection('analiseInicial').findOne({ idProcesso: proc._id });
+    if (!analise?.triagem?.decisao) throw erro(400, 'A triagem ainda não foi feita.');
+    const { config } = await E.configDoProcesso(db, proc);
+    const pacote = config?.pacoteChave ? await E.carregarPacote(db, ce, config.pacoteChave) : null;
+    const doProcesso = { codigoEscritorio: ce, $or: [{ idProcesso: proc._id }, { numeroProcesso: proc.numeroProcesso }] };
+    const audiencia = await db.collection('audiencias').findOne(
+      { ...doProcesso, status: 'Pendente', data: { $gte: new Date() } }, { sort: { data: 1 } },
+    );
+    // mesmo critério da etapa de subsídios: prazo de contestação ainda em aberto
+    const prazos = await db.collection('prazos').find({ ...doProcesso, status: { $nin: ['Protocolado', 'Dispensado', 'Cumprido', 'cumprido', 'dispensado'] } })
+      .sort({ dataFatal: 1, dataLimite: 1 }).limit(50).toArray();
+    const contestacao = prazos.find((x) => /contesta/i.test(`${x.atividade || ''} ${x.comboDescricao || ''} ${x.descricao || ''} ${x.tipoPrazo || ''}`) && !/an[aá]lise/i.test(String(x.atividade || '')));
+    const solicitacao = await db.collection('subsidiosSolicitacoes').findOne({ idProcesso: proc._id, tipo: 'subsidio', status: { $ne: 'substituido' } }, { sort: { criadoEm: -1 } });
+    const usuario = oid(req.query.userId) ? await db.collection('contatos').findOne({ _id: oid(req.query.userId) }, { projection: { name: 1 } }) : null;
+    const escritorio = await db.collection('escritorios').findOne({ _id: ce }, { projection: { uf: 1 } });
+    const texto = F.gerarFichaSubsidios({
+      pacote, processo: proc, analise, audiencia, solicitacao, analista: usuario?.name || '', ufEscritorio: escritorio?.uf,
+      prazoContestacao: contestacao ? contestacao.dataFatal || contestacao.dataLimite : null,
+    });
+    res.json({ ok: true, texto, anexada: analise.fichaSubsidios || null });
+  }));
+
+  r.post('/subsidios-ficha-anexar', wrap(async (req, res) => {
+    const db = await getDb();
+    const ce = await exigirHabilitado(db, req.body.codigoEscritorio);
+    const proc = await processoDoEscritorio(db, ce, req.body.idProcesso);
+    const texto = String(req.body.texto || '').replace(/\r?\n/g, '\r\n');
+    if (!texto.trim()) throw erro(400, 'O texto da ficha está vazio.');
+    const buf = Buffer.from(texto, 'utf8');
+    const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+    const bucket = process.env.S3_BUCKET_ANALISE || 'gomjur-br';
+    s3Client ||= new S3Client({ region: process.env.AWS_REGION || 'sa-east-1' });
+    const key = `${ce.toHexString()}/analise/${proc._id.toHexString()}/SUBSIDIOS-${Date.now()}.txt`;
+    await s3Client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: buf, ContentType: 'text/plain; charset=utf-8' }));
+    const agora = new Date();
+    // pasta raiz "Documentos" do processo (mesmo formato do jur.js), para aparecer junto dos uploads da equipe
+    const pastas = db.collection('pastasArquivos');
+    let raiz = await pastas.findOne({ codigoEscritorio: ce, idProcesso: proc._id, parentId: null, slug: 'DOCUMENTOS' }, { projection: { _id: 1, pathSegments: 1 } });
+    if (!raiz) {
+      const nova = { codigoEscritorio: ce, idProcesso: proc._id, parentId: null, name: 'Documentos', slug: 'DOCUMENTOS', pathSegments: ['DOCUMENTOS'], orderIndex: 0, createdAt: agora, updatedAt: agora };
+      raiz = { _id: (await pastas.insertOne(nova)).insertedId, pathSegments: nova.pathSegments };
+    }
+    // origem própria: a análise não relê a ficha como documento novo (nem reabre o caso por causa dela)
+    const ins = await db.collection('documentosAnexados').insertOne({
+      idProcesso: proc._id, codigoEscritorio: ce, numeroProcesso: proc.numeroProcesso, contextoId: null, contextoNumero: '', contextoTipoVinculo: 'MATRIZ',
+      folderId: raiz._id, folderPathSegments: raiz.pathSegments || ['DOCUMENTOS'], descricao: 'Ficha de subsídios (Análise da Inicial)',
+      s3Key: key, storedName: key, originalName: 'SUBSÍDIOS.txt', size: buf.length, bucket, origem: 'analise-ficha',
+      mimeType: 'text/plain', cadastradoEm: agora, uploadedAt: agora, criadoPor: req.body.userId || 'analise',
+    });
+    const fichaSubsidios = { docId: ins.insertedId, por: oid(req.body.userId), em: agora };
+    await db.collection('analiseInicial').updateOne({ idProcesso: proc._id }, { $set: { fichaSubsidios } });
+    res.json({ ok: true, fichaSubsidios });
   }));
 
   // o advogado subiu o pedido no sistema do cliente (Crefisa): registra o envio e passa a aguardar o retorno

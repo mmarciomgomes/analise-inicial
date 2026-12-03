@@ -79,7 +79,7 @@ export async function textoDoDocumento(db, doc, { maxPaginas = 400 } = {}) {
 export async function documentosDoProcesso(db, idProcesso, { origem, ids } = {}) {
   const q = { idProcesso };
   if (origem === 'subsidio') q.origem = 'subsidio';
-  else q.origem = { $nin: ['subsidio', 'analise-minuta'] };
+  else q.origem = { $nin: ['subsidio', 'analise-minuta', 'analise-ficha'] };
   const todos = await db.collection('documentosAnexados').find(q).sort({ cadastradoEm: 1 }).toArray();
   if (origem === 'subsidio') return todos;
   // leitura da inicial: usa a seleção feita na tela; sem seleção, tira o que é claramente do próprio escritório (contestação, formulários, recibos...)

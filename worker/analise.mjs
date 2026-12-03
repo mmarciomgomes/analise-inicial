@@ -90,7 +90,7 @@ async function abrirNovos() {
       if (cfg.ativoDesde) q.dataCriacao = { $gte: new Date(cfg.ativoDesde) };
       const procs = await db.collection('processos').find(q).project({ _id: 1 }).sort({ dataCriacao: -1 }).limit(50).toArray();
       for (const p of procs) {
-        const temDoc = await db.collection('documentosAnexados').findOne({ idProcesso: p._id, origem: { $nin: ['subsidio', 'analise-minuta'] } }, { projection: { _id: 1 } });
+        const temDoc = await db.collection('documentosAnexados').findOne({ idProcesso: p._id, origem: { $nin: ['subsidio', 'analise-minuta', 'analise-ficha'] } }, { projection: { _id: 1 } });
         if (!temDoc) continue;
         await db.collection('analiseInicial').updateOne({ idProcesso: p._id }, { $setOnInsert: { idProcesso: p._id, codigoEscritorio: esc._id, clienteId: cfg.clienteId, criadoEm: new Date(), estado: E.ESTADOS.NA_FILA, historico: [] } }, { upsert: true });
         await E.enfileirar(db, { codigoEscritorio: esc._id, idProcesso: p._id, etapa: 'ingestao', prioridade: 5, payload: { automatico: true } });
@@ -107,7 +107,7 @@ const REABRIR_ESTADOS = [E.ESTADOS.AGUARDANDO_REVISAO_TRIAGEM, E.ESTADOS.ERRO];
 async function reabrirComDocumentosNovos() {
   const agora = Date.now();
   const recentes = await db.collection('documentosAnexados').aggregate([
-    { $match: { cadastradoEm: { $gte: new Date(agora - 3 * 86400000) }, origem: { $nin: ['subsidio', 'analise-minuta'] } } },
+    { $match: { cadastradoEm: { $gte: new Date(agora - 3 * 86400000) }, origem: { $nin: ['subsidio', 'analise-minuta', 'analise-ficha'] } } },
     { $group: { _id: '$idProcesso', ultimo: { $max: '$cadastradoEm' } } },
     { $match: { ultimo: { $lte: new Date(agora - 10 * 60000) } } },
   ]).toArray();
