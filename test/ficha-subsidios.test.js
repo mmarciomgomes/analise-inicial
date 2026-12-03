@@ -38,14 +38,18 @@ test('ficha de subsídios: audiência no juizado, modelo, mérito e documentos',
   assert.equal(l[4], 'PRELIMINARES: INCOMP. DO JUIZADO');
   // autora analfabeta no resumo não basta: tese analfabeto só no modelo a rogo
   assert.equal(l[5], 'MÉRITO: DANO MORAL - REPETIÇÃO DO INDÉBITO');
-  assert.equal(l[6], 'DOCUMENTOS FALTANTES/SOLICITADOS: \r\n- A.F\r\n- Docs. banco');
+  // a equipe anota só as requisições especiais da tese (fraude.app herda as de fraude)
+  assert.equal(l[6], 'DOCUMENTOS FALTANTES/SOLICITADOS: ANÁLISE DE FRAUDE + CCC');
   assert.match(t, /ANALISADO POR: NATÁLIA\r\n$/);
 });
 
-test('ficha de subsídios: sem audiência usa o prazo de contestação; sem pedido usa a triagem', () => {
+test('ficha de subsídios: sem audiência usa o prazo de contestação; documentos pela tese', () => {
   const t = gerarFichaSubsidios({ pacote, processo: { novaPasta: '486004' }, analise, prazoContestacao: new Date('2027-01-21T11:00:00Z') });
   assert.match(t, /FATAL: 21\/01\/2027/);
-  assert.match(t, /- Análise de fraude/);
+  assert.match(t, /DOCUMENTOS FALTANTES\/SOLICITADOS: ANÁLISE DE FRAUDE \+ CCC/);
+  // pacote sem fichaDocumentos: o que a triagem manda pedir
+  const t2 = gerarFichaSubsidios({ pacote: { ...pacote, fichaDocumentos: undefined }, processo: {}, analise });
+  assert.match(t2, /DOCUMENTOS FALTANTES\/SOLICITADOS: Análise de fraude/);
 });
 
 test('ficha de subsídios: juizado pela capa do tribunal e sem analista quando ninguém aprovou', () => {
@@ -72,9 +76,13 @@ test('ficha de subsídios: preliminares como a equipe escreve, contrato no forma
   };
   const t = gerarFichaSubsidios({ pacote, processo: { novaPasta: '486431' }, analise: a });
   assert.match(t, /FATAL: AG\. CITAÇÃO\r\n/);
+  assert.match(t, /ASSUNTO\/MODELO: REVISIONAL – EMP PESSOAL\r\n/);
+  const w = gerarFichaSubsidios({ pacote, processo: {}, analise: { triagem: { decisao: { produto: 'pessoal', teses: [{ tese: 'fraude.whats', papel: 'principal' }] } } } });
+  assert.match(w, /ASSUNTO\/MODELO: FRAUDE WHATS - EMP PESSOAL\r\n/);
   assert.match(t, /CONTRATO: 040970037412\r\n/);
   assert.match(t, /PRELIMINARES: ADV CAPTADOR \(FULANO DE TAL - TIRAR RELATÓRIO\) - RETIFICAÇÃO PARA CONSTAR CFI - CONEXÃO 1043004-76\.2026\.8\.11\.0002, 1042216-62\.2026\.8\.11\.0002 - ABUSO DO DIREITO DE DEMANDAR\r\n/);
   assert.match(t, /MÉRITO: REPETIÇÃO DO INDÉBITO\r\n/);
+  assert.match(t, /DOCUMENTOS FALTANTES\/SOLICITADOS: -\r\n/);
   const b = { ...a, ficha: { contratoIdentificado: { numero: '0000063720020702' } }, triagem: { decisao: { ...a.triagem.decisao, preliminares: [{ preliminar: 'retificacao_polo_passivo' }], poloEmpresasIndicadas: ['banco', 'cfi'] } } };
   const t2 = gerarFichaSubsidios({ pacote, processo: {}, analise: b, audiencia: { data: new Date('2026-12-09T11:30:00Z') } });
   assert.match(t2, /CONTRATO: 063720020702\r\n/);

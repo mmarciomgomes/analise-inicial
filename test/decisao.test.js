@@ -94,21 +94,26 @@ test('sem reconhecer a contratação e pedindo nulidade: principal vira fraude; 
   assert.deepEqual(admitido.teses.map((t) => t.tese), ['cancelamento_contrato']);
 });
 
-test('ação só de negativação: fraude sai e a negativação fica principal (4.3)', () => {
+test('negativação: parte que nega a contratação => fraude + negativação; só a inscrição => negativação (4.3)', () => {
   const ficha = fichaBase({ pedidos: [{ tipo: 'declaratoria_inexistencia' }, { tipo: 'exclusao_negativacao' }, { tipo: 'dano_moral' }, { tipo: 'acessorio' }] });
   const triagemLLM = { produto: 'pessoal', respostas: { reconheceContratacao: 'nao' }, teses: [{ tese: 'fraude', papel: 'principal', confianca: 0.83 }, { tese: 'negativacao.orgaos', papel: 'subsidiaria', confianca: 0.99 }] };
   const dec = D.decidirTriagem({ pacote, ficha, triagemLLM, diligencias: {}, hoje: HOJE });
-  assert.deepEqual(dec.teses.map((t) => `${t.tese}/${t.papel}`), ['negativacao.orgaos/principal']);
-  assert.ok(dec.alertas.some((a) => a.regra === 'so-negativacao'));
+  assert.deepEqual(dec.teses.map((t) => `${t.tese}/${t.papel}`), ['fraude/principal', 'negativacao.orgaos/subsidiaria']);
+  // só a inscrição (SCR sem notificação, sem declaratória): fica só a negativação
+  const scr = D.decidirTriagem({ pacote, ficha: fichaBase({ pedidos: [{ tipo: 'exclusao_negativacao' }, { tipo: 'dano_moral' }] }), triagemLLM: { produto: 'pessoal', teses: [{ tese: 'negativacao.scr', papel: 'principal' }] }, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(scr.teses.map((t) => `${t.tese}/${t.papel}`), ['negativacao.scr/principal']);
   // com repetição de descontos não é só negativação: fraude fica
   const comDesconto = D.decidirTriagem({ pacote, ficha: fichaBase({ pedidos: [...ficha.pedidos, { tipo: 'repeticao_em_dobro' }] }), triagemLLM, diligencias: {}, hoje: HOJE });
   assert.ok(comDesconto.teses.some((t) => t.tese === 'fraude' && t.papel === 'principal'));
 });
 
-test('desconto em conta de benefício social como principal: é a única tese', () => {
+test('desconto em conta de benefício social como principal: acumula só revisional e cancelamento do débito, se pedidos', () => {
   const triagemLLM = { produto: 'pessoal', teses: [{ tese: 'desconto.conta', papel: 'principal', confianca: 0.9 }, { tese: 'cancelamento_debito', papel: 'subsidiaria' }, { tese: 'revisional.pessoal', papel: 'subsidiaria' }] };
   const dec = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }] }), triagemLLM, diligencias: {}, hoje: HOJE });
   assert.deepEqual(dec.teses.map((t) => t.tese), ['desconto.conta']);
+  const pedidos = [{ tipo: 'revisao_juros' }, { tipo: 'cancelamento_debito_automatico' }];
+  const acumula = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [{ produto: 'pessoal' }], pedidos }), triagemLLM: { produto: 'pessoal', teses: [{ tese: 'desconto.conta', papel: 'principal' }, { tese: 'desconto.padrao', papel: 'subsidiaria' }] }, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(acumula.teses.map((t) => `${t.tese}/${t.papel}`).sort(), ['cancelamento_debito/subsidiaria', 'desconto.conta/principal', 'revisional.pessoal/subsidiaria']);
   // como subsidiária de desconto padrão, não mexe
   const padrao = D.decidirTriagem({ pacote, ficha: fichaBase(), triagemLLM: { produto: 'pessoal', teses: [{ tese: 'desconto.padrao', papel: 'principal' }, { tese: 'desconto.conta', papel: 'subsidiaria' }] }, diligencias: {}, hoje: HOJE });
   assert.equal(padrao.teses.length, 2);
@@ -299,6 +304,13 @@ test('enquadrarRelacao: litispendência, coisa julgada, conexão', () => {
   assert.equal(D.enquadrarRelacao({ transitado: true }, comp), 'coisaJulgada');
   assert.equal(D.enquadrarRelacao({ transitado: false }, { ...comp, mesmoPedido: false }), 'conexao');
   assert.equal(D.enquadrarRelacao({ transitado: true }, { ...comp, mesmoPedido: false }), null);
+  assert.equal(D.enquadrarRelacao({ transitado: false }, null), null);
+  // critério do cliente: outra ação da parte contra o grupo, sem trânsito, já é conexão (mesmo sem comparação)
+  const cfg = { criterio: 'outraAcaoContraOGrupo' };
+  assert.equal(D.enquadrarRelacao({ transitado: false }, null, cfg), 'conexao');
+  assert.equal(D.enquadrarRelacao({ transitado: false }, { mesmasPartes: true, mesmaEmpresa: false, mesmaCausaDePedir: null }, cfg), 'conexao');
+  assert.equal(D.enquadrarRelacao({ transitado: true }, null, cfg), null);
+  assert.equal(D.enquadrarRelacao({ transitado: false }, comp, cfg), 'litispendencia');
 });
 
 test('util: CPF, CNJ, score, template, partes', () => {
@@ -334,4 +346,35 @@ test('fichaPlana: contrato com "valor" e "pagina" não é confundido com evidên
   assert.equal(p.autor.nome, 'FULANO');
   assert.equal(p.contratos[0].produto, 'pessoal');
   assert.equal(D.derivarProduto(p, { produto: 'nao_identificado' }), 'pessoal');
+});
+
+test('contrato 0101 (conta corrente) => cheque especial, mesmo com a parte negando a contratação (9)', () => {
+  const ficha = fichaBase({ contratoIdentificado: { numero: '010100005932' }, pedidos: [{ tipo: 'declaratoria_inexistencia' }, { tipo: 'repeticao_em_dobro' }] });
+  const triagemLLM = { produto: 'pessoal', respostas: { reconheceContratacao: 'nao' }, teses: [{ tese: 'fraude', papel: 'principal' }] };
+  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(dec.teses.map((t) => `${t.tese}/${t.papel}`), ['cheque_especial/principal']);
+  const outro = D.decidirTriagem({ pacote, ficha: fichaBase({ contratoIdentificado: { numero: '097000125266' }, pedidos: ficha.pedidos }), triagemLLM, diligencias: {}, hoje: HOJE });
+  assert.ok(outro.teses.some((t) => t.tese === 'fraude'));
+});
+
+test('modalidade da fraude pelos documentos do cliente: canal da trilha, refin automático, 0970 e Toscana após o corte (6.x)', () => {
+  const C = require('../shared/canal-contratacao');
+  const cfg = pacote.canalContratacao;
+  const docs = [
+    { nome: '_485746_525000016601-ELENILDA-TRILHA-01-12-2026_08h06.pdf', texto: 'RELATÓRIO CREFISA DIGITAL - WHATS ELENILDA Canal WHATS Liveness' },
+    { nome: '_DCTO_ContratoAnexo_525000016601_ELENILDA_REIS_101555.pdf', texto: `${'x'.repeat(300)} Protocolo: f415 - 29/09/2025 16:32:08 (Proposta emitida via WHATSAPP )` },
+    { nome: '_DCTO_ContratoAnexo_508020486043_MARCIA_LIMA.pdf', texto: `${'x'.repeat(300)} Protocolo: ab - 27/09/2025 10:00:00 (Proposta emitida via )` },
+    { nome: '_DCTO_ContratoAnexo_024920001915_GLEICIANE.pdf', texto: `${'x'.repeat(300)} Protocolo: cd - 10/01/2024 09:00:00 (Proposta emitida via TOSCANA )` },
+  ];
+  const canais = C.canaisDosContratos(docs, cfg);
+  assert.equal(C.modalidadeFraude(canais, '525000016601', cfg).tese, 'fraude.whats');
+  assert.equal(C.modalidadeFraude(canais, '508020486043', cfg).tese, 'fraude.refin');
+  assert.equal(C.modalidadeFraude(canais, '024920001915', cfg).tese, 'fraude.web');
+  // vários contratos e nenhum identificado: não chuta
+  assert.equal(C.modalidadeFraude(canais, null, cfg), null);
+  assert.equal(C.modalidadeFraude(C.canaisDosContratos([{ nome: '_DCTO_CCB_097001788293_REGINALDO.pdf', texto: 'curto' }], cfg), null, cfg).tese, 'fraude.web');
+
+  const ficha = fichaBase({ modalidadeFraude: C.modalidadeFraude(canais, '525000016601', cfg), pedidos: [{ tipo: 'declaratoria_inexistencia' }, { tipo: 'repeticao_em_dobro' }] });
+  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM: { produto: 'pessoal', respostas: { reconheceContratacao: 'nao' }, teses: [{ tese: 'fraude', papel: 'principal' }] }, diligencias: {}, hoje: HOJE });
+  assert.deepEqual(dec.teses.map((t) => t.tese), ['fraude.whats']);
 });

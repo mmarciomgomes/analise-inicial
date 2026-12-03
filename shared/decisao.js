@@ -141,12 +141,13 @@ const casaPrefixo = (tese, prefixos) => (prefixos || []).some((p) => tese === p 
  *   quando: pedidosSomente[] (todos os pedidos estão na lista), pedidosIncluem[] (todos presentes), tesesEm[] (prefixos de
  *           qualquer tese, principal ou subsidiária), principalEm[] /
  *           semPrincipalEm[] (prefixos de tese principal), reconhecimentoEm[] (resposta "reconhece a contratação"),
- *           excetoSeAplicada[] (ids de políticas que, se aplicadas, impedem esta)
+ *           excetoSeAplicada[] (ids de políticas que, se aplicadas, impedem esta),
+ *           contratoPrefixos[] (algum contrato discutido — o identificado ou os citados na inicial — começa assim)
  *   acoes:  remover { prefixos?, papel?, excetoPrefixos? }, manterSomente[], promover[] (viram principal),
  *           rebaixarPrincipais (todas as principais viram subsidiárias), garantir { tese, papel, motivo, sePrefixoAusente?, inicio? }
  *   texto do alerta aceita {removidas} e {antes}.
  */
-function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null } = {}) {
+function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null, contratos = [] } = {}) {
   const aplicadas = new Set();
   const principais = () => base.teses.filter((t) => t.papel === 'principal');
   for (const pol of pacote?.politicasTriagem || []) {
@@ -158,6 +159,7 @@ function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null } = {})
     if (q.principalEm && !principais().some((t) => casaPrefixo(t.tese, q.principalEm))) continue;
     if (q.semPrincipalEm && principais().some((t) => casaPrefixo(t.tese, q.semPrincipalEm))) continue;
     if (q.reconhecimentoEm && !q.reconhecimentoEm.includes(reconhece)) continue;
+    if (q.contratoPrefixos && !contratos.some((c) => q.contratoPrefixos.some((p) => c.startsWith(p)))) continue;
     aplicadas.add(pol.id);
 
     const a = pol.acoes || {};
@@ -208,7 +210,17 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
   aplicarPoliticas(base, pacote, {
     pedidos: (ficha?.pedidos || []).map((p) => p?.tipo),
     reconhece: triagemLLM?.respostas?.reconheceContratacao,
+    contratos: [v(ficha?.contratoIdentificado?.numero), ...(ficha?.contratos || []).map((c) => v(c?.numero))].map(soDigitos).filter(Boolean),
   });
+  // modalidade da fraude pelos documentos do cliente (extração): a tese-mãe genérica ("fraude") vira a do canal do contrato
+  const mf = ficha?.modalidadeFraude;
+  if (mf?.tese && validas.has(mf.tese)) {
+    for (const t of base.teses) {
+      if (!mf.tese.startsWith(`${t.tese}.`)) continue;
+      t.tese = mf.tese;
+      t.motivo = `${t.motivo} · modalidade pelo canal: ${mf.criterio} (contrato ${mf.contrato})`;
+    }
+  }
   let dec = executarRegras(pacote?.regras, fatos, 'triagem', base);
   dec = consolidarTeses(dec, pacote);
 
@@ -337,14 +349,16 @@ function decidirParecer({ pacote, ficha, triagemLLM, diligencias, decisaoTriagem
  * Pré-classificação determinística das ações encontradas (antes da comparação por LLM).
  * outras: [{ numero, partes, ativo, passivo, classe, assunto, transitado, situacao, origem }]
  */
-function preClassificarAcoes({ pacote, numeroAtual, outras }) {
+function preClassificarAcoes({ pacote, numeroAtual, outras, idCliente }) {
   const grupo = (pacote?.nomesGrupoCliente || []).map(norm);
   const atual = soDigitos(numeroAtual);
   const res = { contraGrupo: [], contraOutrosBancos: [], outras: [] };
   for (const o of outras || []) {
     if (soDigitos(o.numero) === atual) continue;
     const passivo = norm(o.passivo || o.partes);
-    if (grupo.some((g) => passivo.includes(g))) res.contraGrupo.push(o);
+    // ação da base interna do mesmo cliente é contra o grupo, ainda que o passivo não esteja cadastrado
+    const doCliente = idCliente && o.idCliente && String(o.idCliente) === String(idCliente);
+    if (doCliente || grupo.some((g) => passivo.includes(g))) res.contraGrupo.push(o);
     else if (o.ehBanco) res.contraOutrosBancos.push(o);
     else res.outras.push(o);
   }
@@ -353,16 +367,18 @@ function preClassificarAcoes({ pacote, numeroAtual, outras }) {
 
 /**
  * Converte a comparação (LLM) em conexão / litispendência / coisa julgada (Manual 1.2, 1.5, 1.6 e cap. 15).
- * comp: { mesmoPedido, mesmaCausaDePedir, mesmasPartes, mesmaEmpresa, faseConhecimento }
+ * comp: { mesmoPedido, mesmaCausaDePedir, mesmasPartes, mesmaEmpresa, faseConhecimento } (null = sem comparação)
+ * criterio (pacote.conexao.criterio): 'outraAcaoContraOGrupo' = para o cliente, basta a parte ter outra ação
+ * contra o grupo, sem trânsito; sem ele, exige mesma causa de pedir contra a mesma empresa.
  */
-function enquadrarRelacao(acao, comp) {
-  if (!comp) return null;
+function enquadrarRelacao(acao, comp, { criterio } = {}) {
   const transitado = acao.transitado === true;
-  if (comp.mesmasPartes && comp.mesmoPedido && comp.mesmaCausaDePedir) {
+  if (comp?.mesmasPartes && comp.mesmoPedido && comp.mesmaCausaDePedir) {
     return transitado ? 'coisaJulgada' : 'litispendencia';
   }
-  if (comp.mesmaCausaDePedir && comp.mesmaEmpresa && !transitado && comp.faseConhecimento !== false) return 'conexao';
-  return null;
+  if (transitado || comp?.faseConhecimento === false) return null;
+  if (criterio === 'outraAcaoContraOGrupo') return 'conexao';
+  return comp?.mesmaCausaDePedir && comp.mesmaEmpresa ? 'conexao' : null;
 }
 
 // conexão informada pelo usuário (consulta do CPF no tribunal) vale sobre a encontrada pela busca automática:

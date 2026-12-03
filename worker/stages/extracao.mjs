@@ -3,6 +3,7 @@ import { chamarEstruturado } from '../lib/llm.mjs';
 import { schemaFicha } from '../lib/schemas.mjs';
 import { textoComMarcadores } from '../lib/docs.mjs';
 import { E, U, paginasDoSegmento } from '../lib/contexto.mjs';
+import C from '../../shared/canal-contratacao.js';
 
 // anexos que ajudam a preencher a ficha (até 3 páginas de cada)
 const ANEXOS_UTEIS = ['procuracao', 'documento_identidade', 'comprovante_residencia', 'declaracao_residencia_terceiro', 'extrato_inss', 'extrato_bancario', 'contrato', 'relatorio_scr', 'extrato_spc_serasa', 'print_serasa_limpa_nome', 'decisao_judicial',
@@ -58,6 +59,19 @@ export async function executar(ctx) {
   }
   ficha.contratosDoCliente = [...numeros];
   if (!ficha.contratoIdentificado?.numero && numeros.size === 1) ficha.contratoIdentificado = { numero: [...numeros][0], criterio: 'único contrato nos documentos do cliente', doc: null, pagina: null };
+
+  // canal de contratação de cada contrato (trilha, rodapé do contrato): a triagem já indica a modalidade da fraude
+  const cfgCanal = ctx.pacote.canalContratacao;
+  if (cfgCanal) {
+    const porDoc = new Map();
+    for (const s of segs.filter((x) => doCliente(x))) {
+      if (!porDoc.has(String(s.docId)) && porDoc.size >= 40) continue;
+      const pags = await paginasDoSegmento(db, { ...s, paginaFinal: Math.min(s.paginaFinal, s.paginaInicial + 2) });
+      porDoc.set(String(s.docId), `${porDoc.get(String(s.docId)) || ''} ${pags.map((p) => p.texto).join(' ')}`);
+    }
+    ficha.canaisContratos = C.canaisDosContratos([...porDoc].map(([id, texto]) => ({ nome: nomeDoc.get(id) || '', texto })), cfgCanal);
+    ficha.modalidadeFraude = C.modalidadeFraude(ficha.canaisContratos, ficha.contratoIdentificado?.numero?.valor ?? ficha.contratoIdentificado?.numero, cfgCanal);
+  }
 
   // CPF: confere com o cadastro e valida dígitos
   const cpfFicha = U.soDigitos(ficha?.autor?.cpf?.valor);

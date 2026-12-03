@@ -218,7 +218,8 @@ export async function atualizarPerfilAdvogado(ctx, { oab, uf, nome }) {
 /* ---------- 1.2 / 1.5 / 1.6: relação com outras ações ---------- */
 export async function enquadrarRelacoes(ctx, outrasAcoes) {
   const { analise, pacote, processo } = ctx;
-  const pre = D.preClassificarAcoes({ pacote, numeroAtual: processo.numeroProcessoFull || processo.numeroProcesso, outras: outrasAcoes });
+  const pre = D.preClassificarAcoes({ pacote, numeroAtual: processo.numeroProcessoFull || processo.numeroProcesso, outras: outrasAcoes, idCliente: processo.idCliente });
+  // a comparação (LLM) vai só para as 8 primeiras; as demais ainda entram como conexão quando o critério do pacote dispensa a comparação
   const candidatos = pre.contraGrupo.slice(0, 8);
   const res = { conexao: [], litispendencia: [], coisaJulgada: [], analisadas: [], contraOutrosBancos: pre.contraOutrosBancos.length };
   if (!candidatos.length) return res;
@@ -230,9 +231,9 @@ export async function enquadrarRelacoes(ctx, outrasAcoes) {
     usuario: `AÇÃO ATUAL (${processo.numeroProcessoFull || processo.numeroProcesso}):\n${JSON.stringify(atual)}\n\nOUTRAS AÇÕES DA MESMA PARTE CONTRA O GRUPO:\n${JSON.stringify(candidatos.map((c) => ({ numero: c.numero, partes: c.ativo && c.passivo ? `${c.ativo} X ${c.passivo}` : c.partes || `${c.ativo || ''} X ${c.passivo || ''}`, classe: c.classe, assunto: c.assunto, pedidos: c.pedidos, resumo: c.resumo, fase: c.fase, transitado: c.transitado, ultimoMovimento: c.dataUltimoMovimento || null, origem: c.origem })))}\n\nCompare cada uma com a atual. Use null quando não houver informação suficiente.`,
     nome: 'registrar_comparacoes', descricao: 'Compara a ação atual com as outras', schema: schemaComparacao, registrarUso: ctx.registrarUso,
   });
-  for (const c of candidatos) {
-    const comp = dados.comparacoes.find((x) => U.soDigitos(x.numero) === U.soDigitos(c.numero));
-    const tipo = D.enquadrarRelacao(c, comp);
+  for (const c of pre.contraGrupo) {
+    const comp = dados.comparacoes.find((x) => U.soDigitos(x.numero) === U.soDigitos(c.numero)) || null;
+    const tipo = D.enquadrarRelacao(c, comp, pacote.conexao);
     res.analisadas.push({ numero: c.numero, origem: c.origem, comparacao: comp || null, enquadramento: tipo });
     if (tipo) res[tipo].push({ numero: c.numero, justificativa: comp?.justificativa || null, origem: c.origem, transitado: c.transitado });
   }

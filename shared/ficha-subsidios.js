@@ -82,6 +82,14 @@ function polo(pacote, decisao) {
   return `RETIFICAÇÃO PARA CONSTAR ${sigla(certa)}`;
 }
 
+// taxonomia.teses[].ficha: o nome do modelo como a equipe escreve ("FRAUDE WHATS - {produto}"); sem produto conhecido, sai o sufixo
+function modelo(pacote, tese, produto) {
+  const def = (pacote?.taxonomia?.teses || []).find((t) => t.id === tese);
+  if (!def?.ficha) return rotulo(D.nomeTese(pacote, tese));
+  const p = pacote?.rotulos?.produtosFicha?.[produto];
+  return p ? def.ficha.replace('{produto}', p) : def.ficha.replace(/\s*-\s*\{produto\}/, '');
+}
+
 // taxonomia.preliminares[].ficha: como a equipe escreve ({processos}, {advogado}, {polo}); sem ela, o nome do catálogo
 function preliminares(pacote, decisao, analise) {
   const dil = D.diligenciasEfetivas(analise);
@@ -106,8 +114,14 @@ function merito(ficha, decisao) {
   return itens;
 }
 
-// solicitacao: o pedido de subsídios ativo (itens ainda não recebidos); sem ele, o que a triagem manda pedir
-function documentos(decisao, solicitacao) {
+// pacote.fichaDocumentos: a equipe anota só as requisições especiais de cada tese (tese "fraude" vale para "fraude.whats").
+// Sem essa configuração: o pedido de subsídios ativo (itens ainda não recebidos) ou o que a triagem manda pedir.
+function documentos(decisao, solicitacao, pacote) {
+  const porTese = pacote?.fichaDocumentos;
+  if (porTese) {
+    const casa = (tese, p) => p !== '_comentario' && (tese === p || String(tese).startsWith(`${p}.`));
+    return [...new Set((decisao?.teses || []).flatMap((t) => Object.keys(porTese).filter((p) => casa(t.tese, p)).flatMap((p) => porTese[p])))];
+  }
   if (solicitacao?.itens?.length) return solicitacao.itens.filter((i) => !i.recebido).map((i) => i.item);
   return (decisao?.subsidiosSolicitar || []).map((x) => x.item || x).filter(Boolean);
 }
@@ -120,15 +134,15 @@ function gerarFichaSubsidios({ pacote, processo, analise, audiencia, prazoContes
   const cts = contratos(ficha, pacote);
   const prel = preliminares(pacote, decisao, analise);
   const mer = merito(ficha, decisao);
-  const docs = documentos(decisao, solicitacao);
+  const docs = documentos(decisao, solicitacao, pacote);
   const linhas = [
     `PASTA: ${processo?.novaPasta || ''}`,
     `FATAL: ${fatal({ processo, ficha, capa: analise?.diligencias?.capa, audiencia, prazoContestacao, tz })}`,
-    `ASSUNTO/MODELO: ${teses.map((t) => rotulo(D.nomeTese(pacote, t.tese))).join(' + ') || '-'}`,
+    `ASSUNTO/MODELO: ${teses.map((t) => modelo(pacote, t.tese, decisao.produto)).join(' + ') || '-'}`,
     `CONTRATO${cts.length > 1 ? '(S)' : ''}: ${cts.join(', ') || 'NÃO INFORMADO'}`,
     `PRELIMINARES: ${prel.join(' - ') || '-'}`,
     `MÉRITO: ${mer.join(' - ') || '-'}`,
-    `DOCUMENTOS FALTANTES/SOLICITADOS: ${docs.length ? '' : '-'}${docs.map((d) => `\r\n- ${d}`).join('')}`,
+    `DOCUMENTOS FALTANTES/SOLICITADOS: ${docs.join(' + ') || '-'}`,
     `ANALISADO POR: ${String(analista || '').toUpperCase()}`,
   ];
   // CRLF: o arquivo é aberto no Bloco de Notas
