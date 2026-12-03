@@ -262,7 +262,9 @@ function registerAnaliseRoutes(app, { getDb, baixarArquivo } = {}) {
     // mesmo critério da etapa de subsídios: prazo de contestação ainda em aberto
     const prazos = await db.collection('prazos').find({ ...doProcesso, status: { $nin: ['Protocolado', 'Dispensado', 'Cumprido', 'cumprido', 'dispensado'] } })
       .sort({ dataFatal: 1, dataLimite: 1 }).limit(50).toArray();
-    const contestacao = prazos.find((x) => /contesta/i.test(`${x.atividade || ''} ${x.comboDescricao || ''} ${x.descricao || ''} ${x.tipoPrazo || ''}`) && !/an[aá]lise/i.test(String(x.atividade || '')));
+    // o prazo criado na importação é só de controle: a data real vem depois da citação ("AG. CITAÇÃO" na ficha)
+    const contestacao = prazos.find((x) => /contesta/i.test(`${x.atividade || ''} ${x.comboDescricao || ''} ${x.descricao || ''} ${x.tipoPrazo || ''}`)
+      && !/an[aá]lise/i.test(String(x.atividade || '')) && x.source?.type !== 'importacao-processos');
     const solicitacao = await db.collection('subsidiosSolicitacoes').findOne({ idProcesso: proc._id, tipo: 'subsidio', status: { $ne: 'substituido' } }, { sort: { criadoEm: -1 } });
     // "analisado por" é quem aprovou a triagem (não quem abriu a tela); sem aprovação humana fica em branco
     const aprovador = oid(analise.triagem?.aprovadaPor);

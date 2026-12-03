@@ -35,8 +35,9 @@ test('ficha de subsídios: audiência no juizado, modelo, mérito e documentos',
   assert.equal(l[1], 'FATAL: AUD. JUIZADO 10 de dezembro de 2026 às 14:15 h');
   assert.equal(l[2], 'ASSUNTO/MODELO: FRAUDE + FRAUDE APP');
   assert.equal(l[3], 'CONTRATO: 097000125266');
-  assert.equal(l[4], 'PRELIMINARES: INCOMPETÊNCIA DO JUIZADO');
-  assert.equal(l[5], 'MÉRITO: DANO MORAL - REPETIÇÃO DO INDÉBITO - TESE ANALFABETO');
+  assert.equal(l[4], 'PRELIMINARES: INCOMP. DO JUIZADO');
+  // autora analfabeta no resumo não basta: tese analfabeto só no modelo a rogo
+  assert.equal(l[5], 'MÉRITO: DANO MORAL - REPETIÇÃO DO INDÉBITO');
   assert.equal(l[6], 'DOCUMENTOS FALTANTES/SOLICITADOS: \r\n- A.F\r\n- Docs. banco');
   assert.match(t, /ANALISADO POR: NATÁLIA\r\n$/);
 });
@@ -52,4 +53,31 @@ test('ficha de subsídios: juizado pela capa do tribunal e sem analista quando n
   const t = gerarFichaSubsidios({ pacote, processo: { novaPasta: '482047' }, analise: a, audiencia: { data: new Date('2026-12-09T11:30:00Z') } });
   assert.match(t, /FATAL: AUD\. JUIZADO 9 de dezembro de 2026 às 08:30 h/);
   assert.match(t, /ANALISADO POR: \r\n$/);
+});
+
+test('ficha de subsídios: preliminares como a equipe escreve, contrato no formato do cliente e AG. CITAÇÃO', () => {
+  const a = {
+    ficha: { contratoIdentificado: { numero: '7412' }, contratosDoCliente: ['040970037412', '040970038650'], pedidos: [{ tipo: 'revisao_juros' }, { tipo: 'repeticao_em_dobro' }] },
+    diligencias: {
+      advogado: { nome: 'Fulano de Tal' }, capa: { tipoProcedimento: 'Procedimento do Juizado Especial Cível' },
+      conexao: [{ numero: '10430047620268110002' }, { numero: '10422166220268110002' }],
+    },
+    triagem: {
+      decisao: {
+        teses: [{ tese: 'revisional.pessoal', papel: 'principal' }],
+        preliminares: [{ preliminar: 'advogado_captador' }, { preliminar: 'retificacao_polo_passivo' }, { preliminar: 'conexao' }, { preliminar: 'abuso_direito_demandar' }],
+        poloPassivo: { empresaId: 'cfi' }, poloEmpresasIndicadas: ['banco'],
+      },
+    },
+  };
+  const t = gerarFichaSubsidios({ pacote, processo: { novaPasta: '486431' }, analise: a });
+  assert.match(t, /FATAL: AG\. CITAÇÃO\r\n/);
+  assert.match(t, /CONTRATO: 040970037412\r\n/);
+  assert.match(t, /PRELIMINARES: ADV CAPTADOR \(FULANO DE TAL - TIRAR RELATÓRIO\) - RETIFICAÇÃO PARA CONSTAR CFI - CONEXÃO 1043004-76\.2026\.8\.11\.0002, 1042216-62\.2026\.8\.11\.0002 - ABUSO DO DIREITO DE DEMANDAR\r\n/);
+  assert.match(t, /MÉRITO: REPETIÇÃO DO INDÉBITO\r\n/);
+  const b = { ...a, ficha: { contratoIdentificado: { numero: '0000063720020702' } }, triagem: { decisao: { ...a.triagem.decisao, preliminares: [{ preliminar: 'retificacao_polo_passivo' }], poloEmpresasIndicadas: ['banco', 'cfi'] } } };
+  const t2 = gerarFichaSubsidios({ pacote, processo: {}, analise: b, audiencia: { data: new Date('2026-12-09T11:30:00Z') } });
+  assert.match(t2, /CONTRATO: 063720020702\r\n/);
+  assert.match(t2, /PRELIMINARES: EXCLUSÃO DO BANCO\r\n/);
+  assert.match(t2, /FATAL: AUD\. JUIZADO /);
 });

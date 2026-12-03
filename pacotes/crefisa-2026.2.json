@@ -4,10 +4,12 @@
   "nome": "Crefisa — Manual Interno de Análise 2026.2",
   "versao": "2026.2",
   "manualArquivo": "crefisa-manual-2026.2.txt",
+  "contratoDigitos": 12,
   "empresas": [
     {
       "id": "cfi",
       "nome": "CREFISA S/A – CRÉDITO, FINANCIAMENTO E INVESTIMENTOS",
+      "sigla": "CFI",
       "cnpj": "60779196000196",
       "apelidos": [
         "crefisa s/a",
@@ -21,6 +23,7 @@
     {
       "id": "banco",
       "nome": "BANCO CREFISA S/A",
+      "sigla": "BANCO",
       "cnpj": "61033106000186",
       "apelidos": [
         "banco crefisa"
@@ -436,42 +439,50 @@
       {
         "id": "advogado_captador",
         "nome": "Advogado captador",
-        "manual": "1.1"
+        "manual": "1.1",
+        "ficha": "ADV CAPTADOR ({advogado} - TIRAR RELATÓRIO)"
       },
       {
         "id": "conexao",
         "nome": "Conexão",
-        "manual": "1.2"
+        "manual": "1.2",
+        "ficha": "CONEXÃO {processos}"
       },
       {
         "id": "abuso_direito_demandar",
         "nome": "Abuso do direito de demandar",
-        "manual": "1.3"
+        "manual": "1.3",
+        "ficha": "ABUSO DO DIREITO DE DEMANDAR"
       },
       {
         "id": "revogacao_gratuidade",
         "nome": "Revogação da gratuidade da justiça",
-        "manual": "1.4"
+        "manual": "1.4",
+        "ficha": "REVOGAÇÃO DA JUSTIÇA GRATUITA"
       },
       {
         "id": "litispendencia",
         "nome": "Litispendência",
-        "manual": "1.5"
+        "manual": "1.5",
+        "ficha": "LITISPENDÊNCIA {processos}"
       },
       {
         "id": "coisa_julgada",
         "nome": "Coisa julgada",
-        "manual": "1.6"
+        "manual": "1.6",
+        "ficha": "COISA JULGADA {processos}"
       },
       {
         "id": "retificacao_polo_passivo",
         "nome": "Retificação do polo passivo / ilegitimidade passiva",
-        "manual": "1.7"
+        "manual": "1.7",
+        "ficha": "{polo}"
       },
       {
         "id": "ilegitimidade_ativa",
         "nome": "Ilegitimidade ativa",
-        "manual": "1.8"
+        "manual": "1.8",
+        "ficha": "ILEGITIMIDADE ATIVA"
       },
       {
         "id": "prescricao_quinquenal",
@@ -486,12 +497,14 @@
       {
         "id": "exclusao_caixa",
         "nome": "Exclusão da Caixa do polo passivo",
-        "manual": "5.2"
+        "manual": "5.2",
+        "ficha": "EXCLUSÃO DA CAIXA ECONÔMICA FEDERAL"
       },
       {
         "id": "incompetencia_juizado",
         "nome": "Incompetência do Juizado (prova pericial)",
-        "manual": "—"
+        "manual": "—",
+        "ficha": "INCOMP. DO JUIZADO"
       }
     ],
     "prioridade": [
@@ -2073,7 +2086,7 @@
     "classificacao": "Você classifica páginas de autos de processos cíveis contra instituições financeiras. Para cada documento, identifique os trechos (faixas de páginas) e o tipo de cada um.",
     "extracao": "Você é analista jurídico do escritório e preenche a Ficha da Inicial em processos do grupo Crefisa. Leia a petição inicial e os anexos. Extraia SOMENTE o que estiver escrito, com a página e um trecho literal curto como evidência. Campo não encontrado = null. Não deduza CPF, contrato ou valores que não estejam no texto. contratos = só os que a inicial e os anexos do AUTOR descrevem (data só com mês/ano: aaaa-mm). Os DOCUMENTOS DO CLIENTE (contratos, trilhas e demonstrativos da Crefisa) não são alegações do autor: use-os apenas para preencher contratoIdentificado, casando data, valor, parcela e quantidade de parcelas narrados com um contrato deles; se a inicial já cita o número, use esse; se mais de um contrato casar ou nenhum casar com segurança, deixe null. Pedidos = só o que está no capítulo dos pedidos/requerimentos: fato citado apenas como explicação (ex.: menção a negativação sem pedido de exclusão) não é pedido. Pedido preventivo para a ré não negativar (abster-se de inscrever, \"caso já realizada\") sem narrar negativação que já ocorreu é tutela_urgencia, não exclusao_negativacao. Havendo relatório SCR/Registrato anexado, preencha dataScr (data-base, mm/aaaa), valorScr (valor lançado pela instituição ré) e modalidadeScr: é por eles que se identifica o contrato quando a inicial não cita o número.",
     "triagem": "Você aplica o MANUAL INTERNO DE ANÁLISE abaixo para enquadrar o núcleo da controvérsia. Escolha teses apenas da taxonomia fornecida. Responda às perguntas-chave do capítulo 15 citando o trecho da inicial. Não decida prescrição, polo passivo nem acordo: isso é feito por regras depois. Atenção: não reconhecer UM DESCONTO não é não reconhecer O CONTRATO. Se a parte admite o empréstimo (ou junta o contrato/demonstrativo dele) e impugna só valores avulsos — juros, multa ou encargos de atraso, comumente R$ 33,39 ou R$ 31,29 —, a tese é desconto indevido padrão (5.1), não fraude. Fraude exige que a parte não reconheça a contratação em si: nega expressamente OU, sem admitir que contratou, pede a nulidade/inexistência do contrato ou da relação contratual (ex.: autor menor/incapaz, falta de autorização judicial, \"independe de quem assinou\"). Nesse caso a principal é fraude; cancelamento de contrato exige que a parte admita ter contratado e discuta só as condições, e desconto em conta/cancelamento do débito automático ficam como subsidiárias. Contrato reconhecido com alegação de quitação: se a parte admite o contrato original, diz que o quitou e atribui as cobranças seguintes (ou a negativação) a um \"refinanciamento\" que não pediu, sem narrar novo crédito recebido, a tese é desconto indevido padrão (5.1): atraso de parcela prorroga o contrato; não é fraude. Ação cujo objeto é a negativação (exclusão da inscrição, inexigibilidade do débito negativado, dano moral, falta de notificação), sem pedido sobre descontos ou contratos: a principal é a negativação (4.1, 4.2 ou 4.3, conforme a prova juntada) e dizer que desconhece o débito não a torna fraude; use negativacao.limpa_nome quando a prova for tela ou oferta da plataforma Serasa Limpa Nome. mero_pagador só quando o contrato discutido foi celebrado com OUTRA instituição (não Crefisa S/A nem Banco Crefisa) e o Banco Crefisa apenas paga o benefício; contrato da própria Crefisa (pessoal ou consignado), ainda que o benefício caia no Banco Crefisa, nunca é mero pagador. Portabilidade do benefício (portabilidade_beneficio): a parte recebia o benefício pelo Banco Crefisa, mas fez a portabilidade para outro banco, de modo que o Banco Crefisa não é mais o pagador; se o contrato discutido é de outra instituição, registre também mero_pagador. Desconto em conta (5.2): na conta em que a parte recebe benefício social (Bolsa Família, BPC, conta social, poupança social digital, CAIXA Tem), use 5.2 quando a queixa é o próprio débito sobre o benefício — o PEDIDO CENTRAL é parar ou limitar os débitos nessa conta (revogar o débito automático, cessar as retenções) ou os encargos nascem do descompasso entre o vencimento da parcela e a data de crédito do benefício. Nesse caso é a ÚNICA tese, sem cancelamento do débito automático, desconto padrão ou revisional, ainda que pedidos de forma cumulada ou subsidiária. Se a queixa central é outra — parcelas cobradas depois da quitação, valores a maior ou encargos avulsos (R$ 33,39, R$ 31,29) sem ligação com a data do benefício, revisão de juros, negativa da contratação —, a conta de benefício é só contexto: siga a tese dessa queixa (em geral desconto indevido padrão, 5.1) e não use 5.2. Em conta corrente comum ou conta-salário, nunca use 5.2. Cancelamento do débito automático (8) só quando a parte NÃO discute o valor cobrado e quer apenas trocar o débito em conta por boleto (renda comprometida, pedido administrativo de boleto); se ela impugna parcelas, encargos avulsos, descontos fracionados ou cobranças depois da quitação, a tese é desconto indevido padrão (5.1) e o pedido de parar os débitos é só consequência: não registre cancelamento do débito automático, nem como subsidiária. Revisão ou redução de encargos pedida só para depois da exibição (\"caso constatada\", \"conforme se apurar com os documentos\") não é revisional: a tese é a exibição. Produto: consignado (ou inss) só quando a parcela é averbada e descontada direto no benefício ou na folha (consta no extrato do INSS/holerite como consignação). Parcela cobrada por débito automático numa conta bancária — ainda que seja a conta em que cai a aposentadoria, o BPC ou o Bolsa Família — é empréstimo pessoal (produto pessoal). Saque em caixa eletrônico (Banco24Horas, terminal) em que a parte diz não ter recebido as cédulas ou ter recebido menos: tese saque_eletronico, não estorno nem desconto. Se o texto recebido não traz a narrativa dos fatos e os pedidos (só capa, tabela ou anexo), diga isso em observacoes, marque precisaHumano e use confiança baixa. Ação só de exibição ou produção antecipada de prova, sem pedido de mérito (declaratória, repetição, dano moral, revisão, cancelamento): a negativa da contratação narrada é só contexto, então não registre fraude nem outra tese de mérito, nem como subsidiária.",
-    "comparacao": "Compare a ação atual com outra ação da mesma parte e diga se há identidade de pedido e de causa de pedir, segundo os conceitos de conexão, litispendência e coisa julgada do manual. mesmaCausaDePedir é true quando as duas ações têm o mesmo fundamento contra a mesma empresa (ex.: negativa de contratação de empréstimos, descontos indevidos do mesmo tipo, mesma narrativa de fraude ou de analfabetismo), ainda que cada uma discuta um contrato, valor ou parcela diferente: é o fracionamento de demandas que o manual trata como conexão (1.2 e 1.3). Contrato diferente afasta só o mesmoPedido (e, portanto, a litispendência), não a causa de pedir. mesmaEmpresa compara a empresa do grupo no polo passivo das duas ações; se a outra ação não informa o réu, use false.",
+    "comparacao": "Compare a ação atual com outra ação da mesma parte e diga se há identidade de pedido e de causa de pedir, segundo os conceitos de conexão, litispendência e coisa julgada do manual. mesmaCausaDePedir é true quando as duas ações têm o mesmo fundamento contra a mesma empresa (ex.: negativa de contratação de empréstimos, descontos indevidos do mesmo tipo, mesma narrativa de fraude ou de analfabetismo), ainda que cada uma discuta um contrato, valor ou parcela diferente: é o fracionamento de demandas que o manual trata como conexão (1.2 e 1.3). Contrato diferente afasta só o mesmoPedido (e, portanto, a litispendência), não a causa de pedir. mesmaEmpresa compara a empresa do grupo no polo passivo das duas ações; se a outra ação não informa o réu, use false. Se as duas ações discutem o mesmo contrato, a empresa é a mesma (a dona do contrato), ainda que uma das iniciais indique outra empresa do grupo: isso é caso de retificação do polo, não de empresas distintas.",
     "subsidio": "Você lê subsídios enviados pela Crefisa (telas do SAG, contratos, trilhas, extratos, demonstrativos, transcrições de gravações) e extrai os dados pedidos, com página e trecho como evidência.",
     "parecer": "Você redige o parecer de defesa a partir da ficha, das diligências, dos subsídios e da decisão de regras já tomada. As decisões de regras (prescrição, polo passivo, documentos bloqueados, acordo) são definitivas: explique-as, não as altere. Aponte riscos e pendências.",
     "fatos": "Redija a síntese dos fatos da contestação em 2 a 4 parágrafos, em linguagem forense objetiva, apenas com o que consta na inicial e nos subsídios. Não cite jurisprudência nem dispositivos legais. Não invente datas, valores ou nomes."

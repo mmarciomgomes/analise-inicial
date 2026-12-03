@@ -3,6 +3,7 @@
 'use strict';
 
 const D = require('./decisao');
+const U = require('./util');
 
 const v = (x) => (x && typeof x === 'object' && 'valor' in x ? x.valor : x);
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -10,11 +11,10 @@ const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julh
 const TZ_UF = { AC: 'America/Rio_Branco', AM: 'America/Manaus', RO: 'America/Porto_Velho', RR: 'America/Boa_Vista', MT: 'America/Cuiaba', MS: 'America/Campo_Grande' };
 const fusoDaUf = (uf) => TZ_UF[String(uf || '').trim().toUpperCase()] || 'America/Sao_Paulo';
 
+// só as condenações pedidas: revisão de juros e negativação já são o próprio modelo (a equipe não repete no mérito)
 const MERITO = [
   [['dano_moral'], 'DANO MORAL'],
   [['repeticao_indebito', 'repeticao_em_dobro'], 'REPETIÇÃO DO INDÉBITO'],
-  [['revisao_juros'], 'REVISÃO DE JUROS'],
-  [['exclusao_negativacao'], 'NEGATIVAÇÃO'],
 ];
 
 // "Fraude (modalidade a definir pela trilha)" => "FRAUDE": o parêntese é explicação interna, não o nome do modelo
@@ -31,27 +31,78 @@ function porExtenso(data, tz) {
   return `${Number(p.day)} de ${MESES[Number(p.month) - 1]} de ${p.year} às ${p.hour}:${p.minute} h`;
 }
 
-// a inicial às vezes é endereçada à "Vara Cível" e o tribunal a distribui ao juizado: vale também o órgão da capa
-const ehJuizado = (processo, ficha, capa) => /juizado|\bjec|\bjecc|\bjef\b/i.test(`${v(ficha?.processo?.juizo) || ''} ${processo?.comarca || ''} ${processo?.orgaoJulgador || ''} ${capa?.orgaoJulgador || ''}`);
+// a inicial às vezes é endereçada à "Vara Cível" e o tribunal a distribui ao juizado: vale também a capa
+// (tipo de procedimento "do Juizado Especial", VSJE na BA, "Unidade Jurisdicional" em MG)
+const ehJuizado = (processo, ficha, capa) => /juizado|\bjec|\bjef\b|\bvsje\b|unidade jurisdicional/i.test(
+  `${v(ficha?.processo?.juizo) || ''} ${processo?.comarca || ''} ${processo?.orgaoJulgador || ''} ${capa?.orgaoJulgador || ''} ${capa?.tipoProcedimento || ''}`,
+);
 
+// prazoContestacao: só o prazo real (o da importação é provisório); sem ele a equipe escreve "AG. CITAÇÃO"
 function fatal({ processo, ficha, capa, audiencia, prazoContestacao, tz }) {
   if (audiencia) return `AUD.${ehJuizado(processo, ficha, capa) ? ' JUIZADO' : ''} ${porExtenso(audiencia.data || audiencia.dataLimite, tz)}`;
   if (prazoContestacao) return dataBR(prazoContestacao, tz);
-  return 'A CONFIRMAR';
+  return 'AG. CITAÇÃO';
 }
 
-function contratos(ficha) {
+// o número citado na inicial às vezes vem truncado ("7412") ou com zeros a mais/menos: vale a forma do cadastro do cliente
+function comoNoCliente(n, doCliente) {
+  const d = U.soDigitos(n);
+  if (!d) return n;
+  const semZeros = (x) => x.replace(/^0+/, '');
+  const achados = doCliente.filter((c) => { const cd = U.soDigitos(c); return semZeros(cd) === semZeros(d) || (d.length >= 4 && cd.endsWith(d)); });
+  return achados.length === 1 ? achados[0] : n;
+}
+
+// pacote.contratoDigitos: tamanho do número no sistema do cliente ("0000063720020702" => "063720020702")
+function noFormato(n, digitos) {
+  const d = U.soDigitos(n);
+  if (!digitos || !d || d !== String(n).trim()) return n;
+  if (d.length > digitos && /^0+$/.test(d.slice(0, d.length - digitos))) return d.slice(-digitos);
+  if (d.length < digitos && d.length >= digitos - 2) return d.padStart(digitos, '0');
+  return d;
+}
+
+function contratos(ficha, pacote) {
+  const doCliente = ficha?.contratosDoCliente || [];
   const id = v(ficha?.contratoIdentificado?.numero);
-  if (id) return [id];
-  if ((ficha?.contratosDoCliente || []).length) return ficha.contratosDoCliente;
-  return [...new Set((ficha?.contratos || []).map((c) => v(c?.numero)).filter(Boolean))];
+  const lista = id ? [comoNoCliente(id, doCliente)]
+    : doCliente.length ? doCliente
+      : (ficha?.contratos || []).map((c) => v(c?.numero)).filter(Boolean);
+  return [...new Set(lista.map((n) => noFormato(n, pacote?.contratoDigitos)))];
+}
+
+// "EXCLUSÃO DO BANCO" quando a inicial traz a empresa certa junto de outra; "RETIFICAÇÃO PARA CONSTAR CFI" quando traz só a errada
+function polo(pacote, decisao) {
+  const sigla = (id) => { const e = (pacote?.empresas || []).find((x) => x.id === id); return e?.sigla || e?.nome || id; };
+  const certa = decisao.poloPassivo?.empresaId;
+  const indicadas = decisao.poloEmpresasIndicadas || [];
+  if (!certa) return 'RETIFICAÇÃO DO POLO';
+  const erradas = indicadas.filter((i) => i !== certa);
+  if (indicadas.includes(certa) && erradas.length) return `EXCLUSÃO DO ${erradas.map(sigla).join(' E ')}`;
+  return `RETIFICAÇÃO PARA CONSTAR ${sigla(certa)}`;
+}
+
+// taxonomia.preliminares[].ficha: como a equipe escreve ({processos}, {advogado}, {polo}); sem ela, o nome do catálogo
+function preliminares(pacote, decisao, analise) {
+  const dil = D.diligenciasEfetivas(analise);
+  const processos = { conexao: dil.conexao, litispendencia: dil.litispendencia, coisa_julgada: dil.coisaJulgada };
+  const adv = analise?.diligencias?.advogado?.nome;
+  return (decisao.preliminares || []).map((p) => {
+    const def = (pacote?.taxonomia?.preliminares || []).find((t) => t.id === p.preliminar);
+    if (!def?.ficha) return rotulo(D.nomePreliminar(pacote, p.preliminar));
+    return def.ficha
+      .replace('{processos}', (processos[p.preliminar] || []).map((x) => U.formatarCnj(x.numero || x)).join(', '))
+      .replace(/\s*\(\{advogado\}[^)]*\)/, adv ? (m) => m.replace('{advogado}', String(adv).toUpperCase()) : '')
+      .replace('{polo}', () => polo(pacote, decisao))
+      .trim();
+  });
 }
 
 function merito(ficha, decisao) {
   const tipos = new Set((ficha?.pedidos || []).map((p) => p?.tipo));
   const itens = MERITO.filter(([ts]) => ts.some((t) => tipos.has(t))).map(([, nome]) => nome);
-  const texto = `${v(ficha?.fatos?.resumo) || ''} ${(decisao?.teses || []).map((t) => t.motivo || '').join(' ')}`;
-  if (/analfabet|a rogo/i.test(texto)) itens.push('TESE ANALFABETO');
+  // alegar analfabetismo não basta: a equipe só põe a tese quando o modelo é o da contratação a rogo
+  if ((decisao?.teses || []).some((t) => /rogo/.test(t.tese))) itens.push('TESE ANALFABETO');
   return itens;
 }
 
@@ -66,8 +117,8 @@ function gerarFichaSubsidios({ pacote, processo, analise, audiencia, prazoContes
   const ficha = analise?.ficha || {};
   const decisao = analise?.triagem?.aprovada || analise?.triagem?.decisao || {};
   const teses = [...(decisao.teses || [])].sort((a, b) => (a.papel === 'principal' ? 0 : 1) - (b.papel === 'principal' ? 0 : 1));
-  const cts = contratos(ficha);
-  const prel = (decisao.preliminares || []).map((p) => rotulo(D.nomePreliminar(pacote, p.preliminar)));
+  const cts = contratos(ficha, pacote);
+  const prel = preliminares(pacote, decisao, analise);
   const mer = merito(ficha, decisao);
   const docs = documentos(decisao, solicitacao);
   const linhas = [
