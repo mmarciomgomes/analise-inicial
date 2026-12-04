@@ -43,6 +43,9 @@ const LINHA_CARIMBO = [
   // eproc (TJMG, TRFs): "Processo 1001316-29.2026.8.13.0407/MG, Evento 1, NOT12, Página 1"; sem isso o anexo
   // escaneado parecia ter texto e não ia para o OCR (a notificação com a data do contrato ficava ilegível)
   /^Processo [\d.\-]+\/[A-Z]{2}, Evento \d+, [\w-]+, Página \d+$/i,
+  // PROJUDI (TJBA): "Id. 209189961 - Pág. 1" e "Código de validação do documento: … PROJUDI - TJBA."
+  /^Id\. ?\d+ - Pág\. ?\d+$/i,
+  /^Código de validação do documento:/i,
 ];
 export const semCarimbo = (texto) => String(texto || '').split('\n')
   .filter((l) => !LINHA_CARIMBO.some((re) => re.test(l.trim()))).join('\n').trim();
