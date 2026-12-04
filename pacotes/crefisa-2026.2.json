@@ -74,6 +74,13 @@
     "toscana",
     "refin"
   ],
+  "exibicao": {
+    "_comentario": "Exibição genérica x com indicação de contrato (equipe, 04/12/2026): é com indicação quando a inicial ou os anexos do autor trazem algum dado que leve a um contrato (número, valor, parcela, data, extrato/fatura/demonstrativo com o desconto, consulta de negativação). Validado contra 28 fichas da equipe: 26 iguais (hoje 20).",
+    "generica": "exibicao.generica",
+    "viramGenerica": ["exibicao.pessoal"],
+    "porProduto": { "consignado": "exibicao.banco", "inss": "exibicao.banco", "*": "exibicao.pessoal" },
+    "anexosQueIndicam": ["extrato_bancario", "fatura_cartao", "demonstrativo_debito", "contrato", "extrato_spc_serasa"]
+  },
   "canalContratacao": {
     "_comentario": "Modalidade da fraude pelos documentos do cliente (trilha e contrato), já na triagem. Textos normalizados (maiúsculas, sem acento). Validado contra 130 fichas da equipe em 03/12/2026: 88 de 93 iguais.",
     "noNomeArquivo": "TRILHA-(WHATS|APP|WEB)",
@@ -631,7 +638,7 @@
       },
       {
         "id": "retificacao_polo_passivo",
-        "nome": "Retificação do polo passivo / ilegitimidade passiva",
+        "nome": "Retificação do polo passivo",
         "manual": "1.7",
         "ficha": "{polo}"
       },

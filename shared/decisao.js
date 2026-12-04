@@ -194,10 +194,37 @@ function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null, contra
   return aplicadas;
 }
 
+// a inicial ou os anexos do autor levam a um contrato? (dado de contrato na ficha ou anexo que mostra o desconto)
+// segmentos: ingestao.segmentos; os anexos do autor são os do mesmo arquivo da petição inicial
+function exibicaoComIndicacao(ficha, segmentos, cfg) {
+  const temDado = (ficha?.contratos || []).some((c) => c && (c.numero || c.valor || c.valorParcela || c.dataContratacao || c.qtdParcelas));
+  if (temDado) return { indica: true, criterio: 'dado de contrato na inicial' };
+  const ini = (segmentos || []).find((s) => s.tipo === 'peticao_inicial');
+  if (!ini) return null; // sem a segmentação não dá para saber o que o autor anexou
+  const anexo = (segmentos || []).find((s) => String(s.docId) === String(ini.docId) && (cfg.anexosQueIndicam || []).includes(s.tipo));
+  return anexo ? { indica: true, criterio: `anexo do autor: ${anexo.tipo}` } : { indica: false, criterio: 'sem dado de contrato na inicial nem nos anexos do autor' };
+}
+
+function ajustarExibicao(teses, { ficha, segmentos, produto, cfg }) {
+  if (!cfg?.generica || !teses.some((t) => String(t.tese).startsWith('exibicao'))) return;
+  const ind = exibicaoComIndicacao(ficha, segmentos, cfg);
+  if (!ind) return;
+  const especifica = (cfg.porProduto || {})[produto] || (cfg.porProduto || {})['*'];
+  for (const t of teses) {
+    if (ind.indica && t.tese === cfg.generica && especifica) t.tese = especifica;
+    else if (!ind.indica && (cfg.viramGenerica || []).includes(t.tese)) t.tese = cfg.generica;
+    else continue;
+    t.motivo = `${t.motivo} · exibição ${ind.indica ? 'com indicação de contrato' : 'genérica'}: ${ind.criterio}`;
+  }
+  // pessoal e genérica viram a mesma: uma só
+  const vistos = new Set();
+  for (let i = teses.length - 1; i >= 0; i--) { if (vistos.has(teses[i].tese)) teses.splice(i, 1); else vistos.add(teses[i].tese); }
+}
+
 /**
  * Triagem: parte das teses sugeridas pela LLM (filtradas pela taxonomia do pacote) e aplica as regras.
  */
-function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
+function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos, hoje }) {
   const fatos = montarFatos({ pacote, ficha, triagemLLM, diligencias, hoje });
   const base = novaDecisao();
   const validas = idsTaxonomia(pacote);
@@ -224,6 +251,7 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, hoje }) {
       t.motivo = `${t.motivo} · modalidade pelo canal: ${mf.criterio} (contrato ${mf.contrato})`;
     }
   }
+  ajustarExibicao(base.teses, { ficha, segmentos, produto: fatos.produto, cfg: pacote?.exibicao });
   let dec = executarRegras(pacote?.regras, fatos, 'triagem', base);
   dec = consolidarTeses(dec, pacote);
 

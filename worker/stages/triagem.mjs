@@ -34,7 +34,7 @@ export async function leituraLLM(ctx) {
 export function decidir(ctx, triagemLLM) {
   const { analise, pacote, config } = ctx;
   const diligencias = D.diligenciasEfetivas(analise);
-  const dec = D.decidirTriagem({ pacote, ficha: analise.ficha, triagemLLM, diligencias, hoje: new Date() });
+  const dec = D.decidirTriagem({ pacote, ficha: analise.ficha, triagemLLM, diligencias, segmentos: analise.ingestao?.segmentos, hoje: new Date() });
   dec.alertas.push(...(diligencias.alertas || []).map((a) => ({ ...a, regra: a.regra || 'diligencias' })));
   dec.precisaRevisao = D.precisaRevisao(dec, triagemLLM, config.revisao);
   return dec;

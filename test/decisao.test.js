@@ -240,9 +240,26 @@ test('matriz: fraude.whats herda "*" e "fraude"', () => {
 });
 
 test('exibição genérica: aguarda despacho e só pede SAG', () => {
-  const dec = D.decidirTriagem({ pacote, ficha: fichaBase(), triagemLLM: { teses: [{ tese: 'exibicao.generica', confianca: 0.9 }] }, diligencias: {}, hoje: HOJE });
+  const dec = D.decidirTriagem({ pacote, ficha: fichaBase({ contratos: [] }), triagemLLM: { teses: [{ tese: 'exibicao.generica', confianca: 0.9 }] }, diligencias: {}, hoje: HOJE });
   assert.ok(dec.aguardarDespacho);
   assert.equal(dec.subsidiosSolicitar.length, 1);
+});
+
+// equipe (04/12): é com indicação quando a inicial ou os anexos do autor trazem algum dado que leve a um contrato
+const segs = (...anexos) => [{ docId: 'ini', tipo: 'peticao_inicial' }, ...anexos.map((tipo) => ({ docId: 'ini', tipo })), { docId: 'cli', tipo: 'extrato_bancario' }];
+const exib = (tese, ficha, segmentos) => D.decidirTriagem({ pacote, ficha, triagemLLM: { produto: 'pessoal', teses: [{ tese, confianca: 0.9 }] }, diligencias: {}, segmentos, hoje: HOJE }).teses.map((t) => t.tese);
+
+test('exibição: dado de contrato na inicial = com indicação', () => {
+  assert.deepEqual(exib('exibicao.generica', fichaBase({ contratos: [{ numero: '010420421185', produto: 'pessoal' }] }), segs()), ['exibicao.pessoal']);
+});
+
+test('exibição: extrato anexado pelo autor = com indicação; o do cliente não conta', () => {
+  assert.deepEqual(exib('exibicao.generica', fichaBase({ contratos: [] }), segs('extrato_bancario')), ['exibicao.pessoal']);
+  assert.deepEqual(exib('exibicao.pessoal', fichaBase({ contratos: [{ produto: 'pessoal' }] }), segs('reclamacao_administrativa')), ['exibicao.generica']);
+});
+
+test('exibição: sem segmentação não mexe no enquadramento', () => {
+  assert.deepEqual(exib('exibicao.pessoal', fichaBase({ contratos: [] }), undefined), ['exibicao.pessoal']);
 });
 
 test('débito automático gera tentativa de acordo (cap. 8 e 13)', () => {
