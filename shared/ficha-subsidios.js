@@ -65,18 +65,25 @@ function noFormato(n, digitos) {
 function contratos(ficha, pacote) {
   const doCliente = ficha?.contratosDoCliente || [];
   const id = v(ficha?.contratoIdentificado?.numero);
-  const lista = id ? [comoNoCliente(id, doCliente)]
-    : doCliente.length ? doCliente
-      : (ficha?.contratos || []).map((c) => v(c?.numero)).filter(Boolean);
+  // os outros contratos que a inicial cita e o cliente tem também vão (revisão em cadeia, refinanciamento: pasta 486632)
+  const citados = (ficha?.contratos || []).map((c) => v(c?.numero)).filter(Boolean)
+    .map((n) => comoNoCliente(n, doCliente)).filter((n) => doCliente.includes(n));
+  const lista = id ? [comoNoCliente(id, doCliente), ...citados]
+    : citados.length ? citados
+      : doCliente.length ? doCliente
+        : (ficha?.contratos || []).map((c) => v(c?.numero)).filter(Boolean);
   return [...new Set(lista.map((n) => noFormato(n, pacote?.contratoDigitos)))];
 }
 
-// "EXCLUSÃO DO BANCO" quando a inicial traz a empresa certa junto de outra; "RETIFICAÇÃO PARA CONSTAR CFI" quando traz só a errada
-function polo(pacote, decisao) {
+// "EXCLUSÃO DO BANCO" quando a inicial traz a empresa certa junto de outra; "RETIFICAÇÃO PARA CONSTAR CFI" quando traz só a errada.
+// Vale o cadastro do tribunal: se a capa não tem a empresa certa, é retificação, ainda que a inicial cite as duas (feedback 04/12, pasta 484498)
+function polo(pacote, decisao, capa) {
   const sigla = (id) => { const e = (pacote?.empresas || []).find((x) => x.id === id); return e?.sigla || e?.nome || id; };
   const certa = decisao.poloPassivo?.empresaId;
   const indicadas = decisao.poloEmpresasIndicadas || [];
   if (!certa) return 'RETIFICAÇÃO DO POLO';
+  const noTribunal = capa?.poloPassivo && !capa.erro ? D.empresasNoTexto(capa.poloPassivo, pacote) : [];
+  if (noTribunal.length && !noTribunal.includes(certa)) return `RETIFICAÇÃO PARA CONSTAR ${sigla(certa)}`;
   const erradas = indicadas.filter((i) => i !== certa);
   if (indicadas.includes(certa) && erradas.length) return `EXCLUSÃO DO ${erradas.map(sigla).join(' E ')}`;
   return `RETIFICAÇÃO PARA CONSTAR ${sigla(certa)}`;
@@ -101,9 +108,20 @@ function preliminares(pacote, decisao, analise) {
     return def.ficha
       .replace('{processos}', (processos[p.preliminar] || []).map((x) => U.formatarCnj(x.numero || x)).join(', '))
       .replace(/\s*\(\{advogado\}[^)]*\)/, adv ? (m) => m.replace('{advogado}', String(adv).toUpperCase()) : '')
-      .replace('{polo}', () => polo(pacote, decisao))
+      .replace('{polo}', () => polo(pacote, decisao, dil.capa))
       .trim();
   });
+}
+
+// pacote.encargosAvulsos: valores de encargo de atraso que a equipe anota junto do contrato ("DESCONTOS DE R$ 33,39")
+function avulsos(ficha, pacote) {
+  const lista = (pacote?.encargosAvulsos || []).map(Number);
+  const achados = new Set();
+  for (const d of ficha?.fatos?.valoresDescontados || []) {
+    const x = lista.find((a) => Math.abs(a - Number(d?.valor)) < 0.005);
+    if (x != null) achados.add(x);
+  }
+  return [...achados].sort((a, b) => a - b).map((x) => `R$ ${x.toFixed(2).replace('.', ',')}`);
 }
 
 function merito(ficha, decisao) {
@@ -135,11 +153,12 @@ function gerarFichaSubsidios({ pacote, processo, analise, audiencia, prazoContes
   const prel = preliminares(pacote, decisao, analise);
   const mer = merito(ficha, decisao);
   const docs = documentos(decisao, solicitacao, pacote);
+  const desc = avulsos(ficha, pacote);
   const linhas = [
     `PASTA: ${processo?.novaPasta || ''}`,
     `FATAL: ${fatal({ processo, ficha, capa: analise?.diligencias?.capa, audiencia, prazoContestacao, tz })}`,
     `ASSUNTO/MODELO: ${teses.map((t) => modelo(pacote, t.tese, decisao.produto)).join(' + ') || '-'}`,
-    `CONTRATO${cts.length > 1 ? '(S)' : ''}: ${cts.join(', ') || 'NÃO INFORMADO'}`,
+    `CONTRATO${cts.length > 1 ? '(S)' : ''}: ${cts.join(', ') || 'NÃO INFORMADO'}${desc.length ? ` - DESCONTOS DE ${desc.join(' E ')}` : ''}`,
     `PRELIMINARES: ${prel.join(' - ') || '-'}`,
     `MÉRITO: ${mer.join(' - ') || '-'}`,
     `DOCUMENTOS FALTANTES/SOLICITADOS: ${docs.join(' + ') || '-'}`,

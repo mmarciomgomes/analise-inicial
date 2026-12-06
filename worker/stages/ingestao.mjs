@@ -50,7 +50,12 @@ export async function executar(ctx) {
     const reconhecido = new Set(segmentos.filter((s) => s.tipo !== 'outro').map((s) => s.docId));
     const t = textos.filter((x) => x.paginas.length && !reconhecido.has(x.docId)).sort((a, b) => b.paginas.length - a.paginas.length)[0];
     if (!t || t.paginas.length < 3) {
-      throw Object.assign(new Error('Petição inicial não encontrada entre os documentos do processo: anexe a inicial (ou os autos) e reprocesse.'), { definitivo: true });
+      // cópia do eproc baixada sem os documentos: só capa e "PÁGINA DE SEPARAÇÃO" de cada evento (pasta 487071)
+      const soSeparacao = textos.filter((x) => x.paginas.filter((p) => /P[ÁA]GINA DE SEPARA[ÇC][ÃA]O/i.test(p.texto)).length >= 3);
+      const dica = soSeparacao.length
+        ? ` O arquivo ${soSeparacao.map((x) => `"${x.nome}" (${x.paginas.length} p.)`).join(', ')} traz só a capa e as páginas de separação dos eventos, sem a petição do Evento 1: baixe no tribunal a cópia com os documentos de cada evento.`
+        : '';
+      throw Object.assign(new Error(`Petição inicial não encontrada entre os documentos do processo: anexe a inicial (ou os autos) e reprocesse.${dica}`), { definitivo: true });
     }
     segmentos.unshift({ docId: t.docId, paginaInicial: 1, paginaFinal: Math.min(t.paginas.length, 60), tipo: 'peticao_inicial', descricao: 'assumido (não identificado)' });
   }

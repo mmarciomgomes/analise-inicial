@@ -2,7 +2,7 @@
 import { chamarEstruturado } from '../lib/llm.mjs';
 import { schemaTriagem } from '../lib/schemas.mjs';
 import { textoComMarcadores } from '../lib/docs.mjs';
-import { E, D, paginasDoSegmento } from '../lib/contexto.mjs';
+import { E, D, U, paginasDoSegmento } from '../lib/contexto.mjs';
 
 export async function leituraLLM(ctx) {
   const { db, analise, pacote } = ctx;
@@ -32,9 +32,15 @@ export async function leituraLLM(ctx) {
 }
 
 export function decidir(ctx, triagemLLM) {
-  const { analise, pacote, config } = ctx;
+  const { analise, pacote, config, processo } = ctx;
   const diligencias = D.diligenciasEfetivas(analise);
-  const dec = D.decidirTriagem({ pacote, ficha: analise.ficha, triagemLLM, diligencias, segmentos: analise.ingestao?.segmentos, hoje: new Date() });
+  // o CPF do cadastro é o do titular do contrato no cliente: se é o do representante do menor/incapaz, quem contratou foi
+  // o representante em nome próprio (ilegitimidade ativa, Manual 1.8) — dá para saber já na triagem, sem esperar os subsídios
+  const cpfCadastro = U.cpfDoTexto(processo?.extraFields?.documentoOutraParte);
+  const cpfRepresentante = U.soDigitos(D.v(analise.ficha?.autor?.representante?.cpf));
+  const ficha = analise.ficha?.autor && cpfCadastro && cpfRepresentante === cpfCadastro
+    ? { ...analise.ficha, autor: { ...analise.ficha.autor, representanteTitularDoCadastro: true } } : analise.ficha;
+  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos: analise.ingestao?.segmentos, hoje: new Date() });
   dec.alertas.push(...(diligencias.alertas || []).map((a) => ({ ...a, regra: a.regra || 'diligencias' })));
   dec.precisaRevisao = D.precisaRevisao(dec, triagemLLM, config.revisao);
   return dec;
