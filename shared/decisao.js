@@ -4,6 +4,7 @@
 
 const { executarRegras, consolidarTeses, novaDecisao, norm, toDate } = require('./regras');
 const { soDigitos } = require('./util');
+const C = require('./canal-contratacao');
 
 const hojeISO = (d = new Date()) => {
   const x = toDate(d) || new Date();
@@ -323,13 +324,26 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos, hoj
       t.motivo = `${t.motivo} · modalidade pelo canal: ${mf.criterio} (contrato ${mf.contrato})`;
     }
   }
-  // outro contrato negado na inicial foi gerado sem proposta (termo de refinanciamento automático): a equipe indica também
-  // a FRAUDE REFIN RECORRENTE, além da modalidade do contrato principal (retorno 08/12/2026, pasta 487467)
-  if (validas.has('fraude.refin') && base.teses.some((t) => /^fraude(\.|$)/.test(t.tese)) && !base.teses.some((t) => t.tese === 'fraude.refin')) {
-    const citados = new Set([v(ficha?.contratoIdentificado?.numero), ...(ficha?.contratos || []).map((c) => v(c?.numero))].map(soDigitos).filter(Boolean));
-    const refin = Object.entries(ficha?.canaisContratos || {}).find(([n, o]) => citados.has(n) && o?.automatico && !o?.canal && n !== mf?.contrato);
-    if (refin) {
-      base.teses.push({ tese: 'fraude.refin', papel: 'principal', motivo: `Contrato ${refin[0]}, negado na inicial, foi gerado sem proposta (refin recorrente/automático, Manual 6.1)`, confianca: null, regra: 'canal-refin' });
+  // cada contrato negado na inicial leva a tese da sua modalidade de contratação: "se um contrato é em uma modalidade e
+  // outro em outra, colocamos as teses dos dois tipos" (equipe, 08/12/2026, pasta 487467: refin pelo WhatsApp + refin automático).
+  // Negados = números nos pedidos de inexistência/cancelamento (o contrato original reconhecido não entra); sem número
+  // neles, só o refin automático citado na inicial.
+  const cfgCanal = pacote?.canalContratacao;
+  if (cfgCanal && base.teses.some((t) => /^fraude(\.|$)/.test(t.tese))) {
+    const canais = ficha?.canaisContratos || {};
+    const numeros = (txt) => (String(txt || '').replace(/(\d)[ .-](?=\d)/g, '$1').match(/(?<!\d)\d{10,12}(?!\d)/g) || []);
+    const negados = [...new Set((ficha?.pedidos || []).filter((p) => ['declaratoria_inexistencia', 'cancelamento_contrato'].includes(p?.tipo))
+      .flatMap((p) => numeros(p?.descricao)).filter((n) => canais[n]))];
+    const citados = [v(ficha?.contratoIdentificado?.numero), ...(ficha?.contratos || []).map((c) => v(c?.numero))].map(soDigitos).filter(Boolean);
+    const alvos = negados.length ? negados : [...new Set(citados)].filter((n) => canais[n]?.automatico && !canais[n]?.canal);
+    for (const n of alvos) {
+      if (n === mf?.contrato) continue;
+      const m = C.modalidadeFraude(canais, n, cfgCanal);
+      if (!m?.tese || !validas.has(m.tese) || base.teses.some((t) => t.tese === m.tese)) continue;
+      const motivo = `Contrato ${n}, negado na inicial: ${m.criterio}`;
+      // sem modalidade no contrato principal, a tese genérica vira a do primeiro contrato com canal
+      const generica = base.teses.find((t) => t.tese === 'fraude');
+      if (generica) { generica.tese = m.tese; generica.motivo = `${generica.motivo} · ${motivo}`; } else base.teses.push({ tese: m.tese, papel: 'principal', motivo, confianca: null, regra: 'canal-outro-contrato' });
     }
   }
   ajustarExibicao(base.teses, { ficha, segmentos, produto: fatos.produto, cfg: pacote?.exibicao });

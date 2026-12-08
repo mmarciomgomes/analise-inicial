@@ -95,6 +95,11 @@ function avulsos(ficha, pacote, decisao) {
   return [...achados].sort((a, b) => a - b).map((x) => `R$ ${x.toFixed(2).replace('.', ',')}`);
 }
 
+const ALIENACAO = {
+  merito: 'CRIAR TESE: ALIENAÇÃO FIDUCIÁRIA DO CELULAR (CLÁUSULA V.2)',
+  documentos: 'SUBSÍDIOS DA ALIENAÇÃO FIDUCIÁRIA DO CELULAR (QUADRO RESUMO COM O DISPOSITIVO DADO EM GARANTIA)',
+};
+
 function merito(ficha, decisao) {
   const tipos = new Set((ficha?.pedidos || []).map((p) => p?.tipo));
   const itens = MERITO.filter(([ts]) => ts.some((t) => tipos.has(t))).map(([, nome]) => nome);
@@ -105,8 +110,9 @@ function merito(ficha, decisao) {
   const mudaVencimento = (ficha?.pedidos || []).some((p) =>
     /\b(mudan\w*|altera\w*|adequa\w*|modifica\w*|prorroga\w*)\b[^.]{0,60}\bvencimento/i.test(String(p?.descricao || '')));
   if (mudaVencimento) itens.push('TESE VENCIMENTO DAS PARCELAS');
-  // a inicial impugna a alienação fiduciária do celular dada em garantia (cláusula V.2): parágrafo próprio (retorno 08/12/2026, pasta 487467)
-  if (v(ficha?.fatos?.impugnaAlienacaoFiduciaria)) itens.push('TESE ALIENAÇÃO FIDUCIÁRIA');
+  // a inicial impugna a alienação fiduciária do celular dada em garantia (cláusula V.2): ainda não há tese; a equipe deixa
+  // anotado para criar e pede os subsídios para verificar o que a inicial alega (equipe, 08/12/2026, pasta 487467)
+  if (v(ficha?.fatos?.impugnaAlienacaoFiduciaria)) itens.push(ALIENACAO.merito);
   return itens;
 }
 
@@ -144,6 +150,7 @@ function documentos(decisao, solicitacao, pacote, nomesDocs = [], ficha = null) 
     const casa = (tese, p) => p !== '_comentario' && (tese === p || String(tese).startsWith(`${p}.`));
     return [...new Set([
       ...contratoSemDocumentos(ficha),
+      ...(v(ficha?.fatos?.impugnaAlienacaoFiduciaria) ? [ALIENACAO.documentos] : []),
       ...(decisao?.teses || []).flatMap((t) => Object.keys(porTese).filter((p) => casa(t.tese, p)).flatMap((p) => porTese[p])),
       ...faltantes(decisao, pacote, nomesDocs),
     ])];
