@@ -2512,7 +2512,8 @@
       "Telas do SAG com todos os contratos do CPF (data de celebração, último pagamento e status liquidado/aberto)"
     ],
     "revisional": [
-      "Contrato e documentos contratuais"
+      "Contrato e documentos contratuais",
+      "Score do cliente"
     ],
     "revisional.pessoal": [
       "Demonstrativo de crédito",
@@ -2662,6 +2663,16 @@
       "EXTRATO DA CONTA"
     ]
   },
+  "fichaDocumentosSeFaltar": [
+    {
+      "_comentario": "Score do cliente: vem nos documentos do ProJuris (arquivo \"<CPF>score.pdf\"); sem ele, a equipe pede (retorno 07/12/2026, pasta 486886).",
+      "item": "SCORE",
+      "arquivo": "score",
+      "teses": [
+        "revisional"
+      ]
+    }
+  ],
   "tiposAcordo": [
     "cancelamento_debito",
     "fraude.refin",

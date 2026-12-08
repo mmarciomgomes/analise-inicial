@@ -82,7 +82,8 @@ test('ficha de subsídios: preliminares como a equipe escreve, contrato no forma
   assert.match(t, /CONTRATO: 040970037412\r\n/);
   assert.match(t, /PRELIMINARES: ADV CAPTADOR \(FULANO DE TAL - TIRAR RELATÓRIO\) - RETIFICAÇÃO PARA CONSTAR CFI - CONEXÃO 1043004-76\.2026\.8\.11\.0002, 1042216-62\.2026\.8\.11\.0002 - ABUSO DO DIREITO DE DEMANDAR\r\n/);
   assert.match(t, /MÉRITO: REPETIÇÃO DO INDÉBITO\r\n/);
-  assert.match(t, /DOCUMENTOS FALTANTES\/SOLICITADOS: -\r\n/);
+  // revisional sem o arquivo de score entre os documentos: a equipe pede o score
+  assert.match(t, /DOCUMENTOS FALTANTES\/SOLICITADOS: SCORE\r\n/);
   const b = { ...a, ficha: { contratoIdentificado: { numero: '0000063720020702' } }, triagem: { decisao: { ...a.triagem.decisao, preliminares: [{ preliminar: 'retificacao_polo_passivo' }], poloEmpresasIndicadas: ['banco', 'cfi'] } } };
   const t2 = gerarFichaSubsidios({ pacote, processo: {}, analise: b, audiencia: { data: new Date('2026-12-09T11:30:00Z') } });
   assert.match(t2, /CONTRATO: 063720020702\r\n/);
@@ -94,4 +95,19 @@ test('ficha de subsídios: exibição com o nome de modelo da equipe', () => {
   const ficha = (tese) => gerarFichaSubsidios({ pacote, processo: {}, analise: { triagem: { decisao: { teses: [{ tese, papel: 'principal' }] } } } });
   assert.match(ficha('exibicao.pessoal'), /ASSUNTO\/MODELO: EXIBIÇÃO COM INDICAÇÃO DE CONTRATO\r\n/);
   assert.match(ficha('exibicao.generica'), /ASSUNTO\/MODELO: EXIBIÇÃO PEDIDO GENÉRICO\r\n/);
+});
+
+test('ficha de subsídios: encargo avulso (R$ 33,39) só aparece quando a defesa é de desconto (feedback 07/12)', () => {
+  const ficha = { fatos: { valoresDescontados: [{ valor: 33.39 }] }, contratos: [{ numero: '516120102444' }], contratosDoCliente: ['516120102444'] };
+  const linha = (teses) => gerarFichaSubsidios({ pacote, processo: { novaPasta: '1' }, analise: { ficha, triagem: { decisao: { teses } } } })
+    .split('\r\n').find((l) => l.startsWith('CONTRATO'));
+  assert.equal(linha([{ tese: 'revisional.pessoal', papel: 'principal' }]), 'CONTRATO: 516120102444');
+  assert.equal(linha([{ tese: 'desconto.padrao', papel: 'principal' }]), 'CONTRATO: 516120102444 - DESCONTOS DE R$ 33,39');
+});
+
+test('ficha de subsídios: revisional sem o score do cliente entre os documentos pede SCORE (retorno 07/12, pasta 486886)', () => {
+  const docs = (nomes) => gerarFichaSubsidios({ pacote, processo: { novaPasta: '1' }, analise: { ficha: {}, ingestao: { documentos: nomes.map((nome) => ({ nome })) }, triagem: { decisao: { teses: [{ tese: 'revisional.pessoal', papel: 'principal' }] } } } })
+    .split('\r\n').find((l) => l.startsWith('DOCUMENTOS'));
+  assert.equal(docs(['inicial.pdf']), 'DOCUMENTOS FALTANTES/SOLICITADOS: SCORE');
+  assert.equal(docs(['inicial.pdf', '07.55723195204score.pdf']), 'DOCUMENTOS FALTANTES/SOLICITADOS: -');
 });

@@ -400,3 +400,65 @@ test('modalidade da fraude pelos documentos do cliente: canal da trilha, refin a
   const dec = D.decidirTriagem({ pacote, ficha, triagemLLM: { produto: 'pessoal', respostas: { reconheceContratacao: 'nao' }, teses: [{ tese: 'fraude', papel: 'principal' }] }, diligencias: {}, hoje: HOJE });
   assert.deepEqual(dec.teses.map((t) => t.tese), ['fraude.whats']);
 });
+
+test('feedback 07/12: Tema 91 no TJMG; fora de MG e na Justiça Federal não', () => {
+  const llm = { produto: 'pessoal', teses: [{ tese: 'revisional.pessoal', confianca: 0.9 }] };
+  const tem91 = (processo, capa) => D.decidirTriagem({ pacote, ficha: fichaBase({ processo: { pedeGratuidade: false, ...processo } }), triagemLLM: llm, diligencias: { capa }, hoje: HOJE })
+    .preliminares.some((p) => p.preliminar === 'tema91_tjmg');
+  assert.equal(tem91({ uf: 'MG', justica: 'estadual' }), true);
+  assert.equal(tem91({ uf: null }, { tribunal: 'TJMG — TJMG' }), true);
+  assert.equal(tem91({ uf: 'BA', justica: 'estadual' }), false);
+  assert.equal(tem91({ uf: 'MG', justica: 'federal' }), false);
+});
+
+test('feedback 07/12: revisional absorve o desconto padrão; na conta do Bolsa Família é 5.2 + revisional', () => {
+  const llm = { produto: 'pessoal', teses: [{ tese: 'desconto.padrao', confianca: 0.9 }, { tese: 'revisional.pessoal', confianca: 0.9 }] };
+  const pedidos = [{ tipo: 'revisao_juros' }, { tipo: 'repeticao_em_dobro' }];
+  const teses = (fatos) => D.decidirTriagem({ pacote, ficha: fichaBase({ pedidos, fatos }), triagemLLM: llm, diligencias: {}, hoje: HOJE })
+    .teses.map((t) => `${t.tese}/${t.papel}`).sort();
+  assert.deepEqual(teses({ resumo: 'Juros acima da média; cobrança a maior.', ondeOcorreDesconto: 'conta' }), ['revisional.pessoal/principal']);
+  assert.deepEqual(teses({ resumo: 'Encargos de R$ 33,39 na conta do Bolsa Família.', ondeOcorreDesconto: { valor: 'conta', pagina: 3 }, valoresDescontados: [{ valor: 159 }, { valor: 33.39, pagina: 4 }] }),
+    ['desconto.conta/principal', 'revisional.pessoal/subsidiaria']);
+  // parcelas cobradas depois do fim do contrato, na mesma conta: segue desconto padrão (pasta 487427)
+  const soDesconto = { produto: 'pessoal', teses: [{ tese: 'desconto.padrao', confianca: 0.9 }] };
+  assert.deepEqual(D.decidirTriagem({ pacote, ficha: fichaBase({ pedidos: [{ tipo: 'repeticao_em_dobro' }], fatos: { resumo: 'Parcelas após o vencimento na conta do Bolsa Família.', ondeOcorreDesconto: 'conta', valoresDescontados: [{ valor: 159 }] } }), triagemLLM: soDesconto, diligencias: {}, hoje: HOJE }).teses.map((t) => t.tese), ['desconto.padrao']);
+  // Bolsa Família citado, mas o desconto não é em conta: segue a revisional
+  assert.deepEqual(teses({ resumo: 'Recebe Bolsa Família; juros abusivos.', ondeOcorreDesconto: 'beneficio' }), ['revisional.pessoal/principal']);
+});
+
+test('feedback 07/12: negativação sem negar a contratação ("desconhece o débito") = só negativação', () => {
+  const pedidos = [{ tipo: 'declaratoria_inexistencia' }, { tipo: 'exclusao_negativacao' }, { tipo: 'dano_moral' }];
+  const teses = (reconhece) => D.decidirTriagem({ pacote, ficha: fichaBase({ pedidos }), triagemLLM: { produto: 'pessoal', respostas: { reconheceContratacao: reconhece }, teses: [{ tese: 'negativacao.orgaos', confianca: 0.9 }] }, diligencias: {}, hoje: HOJE })
+    .teses.map((t) => t.tese).sort();
+  assert.deepEqual(teses('nao_informado'), ['negativacao.orgaos']);
+  assert.deepEqual(teses('nao'), ['fraude', 'negativacao.orgaos']);
+});
+
+test('feedback 07/12: contratos discutidos sem documentos do cliente e prescrição estimada pelas datas da inicial', () => {
+  const contratos = [
+    { numero: '060100105931', produto: 'pessoal', dataContratacao: '2016-04-14', qtdParcelas: 12 },
+    { numero: '064950020715', produto: 'pessoal', dataContratacao: null, qtdParcelas: 12, trecho: '12 parcelas de R$ 358,51 a partir de 01/11/2018 até 01/10/2019' },
+    { numero: '83.477.050', produto: 'outro' },
+  ];
+  const ficha = fichaBase({ contratos, contratoIdentificado: { numero: '060100105931' }, contratosDoCliente: [] });
+  assert.deepEqual(D.contratosDiscutidos(ficha, pacote), ['060100105931', '064950020715']);
+  assert.deepEqual(D.fimDosContratos(D.fichaPlana(ficha)), { fimMaisRecente: '2019-10-01', semFim: 0, total: 2 });
+  const llm = { produto: 'pessoal', teses: [{ tese: 'revisional.pessoal', confianca: 0.9 }] };
+  const presc = (f) => D.decidirTriagem({ pacote, ficha: f, triagemLLM: llm, diligencias: {}, hoje: HOJE }).preliminares.some((p) => p.preliminar === 'prescricao_quinquenal');
+  assert.equal(presc(ficha), true);
+  // um contrato sem data: não estima
+  assert.equal(presc(fichaBase({ contratos: [...contratos, { numero: '064950025308', produto: 'pessoal' }] })), false);
+  // contrato recente: não prescreveu
+  assert.equal(presc(fichaBase({ contratos: [{ numero: '064950025308', produto: 'pessoal', dataContratacao: '2023-01-10', qtdParcelas: 12 }] })), false);
+});
+
+test('feedback 07/12: contrato do cliente com CNPJ da CFI é empréstimo pessoal (polo CFI), ainda que a inicial diga outro produto', () => {
+  const C = require('../shared/canal-contratacao');
+  const canais = C.canaisDosContratos([{ nome: '_DCTO_ContratoAnexo_060320020040_ROBERTO_231218.pdf', texto: `${'x'.repeat(250)} CREFISA S.A. CNPJ 60.779.196/0001-96 EMPRESTIMO PESSOAL` }], pacote.canalContratacao, pacote.empresas);
+  assert.equal(canais['060320020040'].empresa, 'cfi');
+  const ficha = fichaBase({ poloPassivo: [{ nome: 'BANCO CREFISA S A' }], contratos: [{ numero: '0000060320020040', produto: null }], contratosDoCliente: ['060320020040'], canaisContratos: canais });
+  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM: { produto: 'consignado', teses: [{ tese: 'negativacao.orgaos', confianca: 0.9 }] }, diligencias: {}, hoje: HOJE });
+  assert.equal(dec.produto, 'pessoal');
+  assert.equal(dec.poloPassivo.empresaId, 'cfi');
+  assert.ok(dec.preliminares.some((p) => p.preliminar === 'retificacao_polo_passivo'));
+});

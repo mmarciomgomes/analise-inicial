@@ -105,11 +105,24 @@ function merito(ficha, decisao) {
 
 // pacote.fichaDocumentos: a equipe anota só as requisições especiais de cada tese (tese "fraude" vale para "fraude.whats").
 // Sem essa configuração: o pedido de subsídios ativo (itens ainda não recebidos) ou o que a triagem manda pedir.
-function documentos(decisao, solicitacao, pacote) {
+// pacote.fichaDocumentosSeFaltar: [{ item, arquivo (regex do nome), teses (prefixos; '*' = qualquer) }] — documento do cliente que vem
+// no ProJuris e, quando não veio, a equipe pede (score do cliente: retorno 07/12, pasta 486886)
+function faltantes(decisao, pacote, nomesDocs) {
+  const casa = (tese, p) => p === '*' || tese === p || String(tese).startsWith(`${p}.`);
+  return (pacote?.fichaDocumentosSeFaltar || [])
+    .filter((r) => (decisao?.teses || []).some((t) => (r.teses || ['*']).some((p) => casa(t.tese, p))))
+    .filter((r) => !nomesDocs.some((n) => new RegExp(r.arquivo, 'i').test(n)))
+    .map((r) => r.item);
+}
+
+function documentos(decisao, solicitacao, pacote, nomesDocs = []) {
   const porTese = pacote?.fichaDocumentos;
   if (porTese) {
     const casa = (tese, p) => p !== '_comentario' && (tese === p || String(tese).startsWith(`${p}.`));
-    return [...new Set((decisao?.teses || []).flatMap((t) => Object.keys(porTese).filter((p) => casa(t.tese, p)).flatMap((p) => porTese[p])))];
+    return [...new Set([
+      ...(decisao?.teses || []).flatMap((t) => Object.keys(porTese).filter((p) => casa(t.tese, p)).flatMap((p) => porTese[p])),
+      ...faltantes(decisao, pacote, nomesDocs),
+    ])];
   }
   if (solicitacao?.itens?.length) return solicitacao.itens.filter((i) => !i.recebido).map((i) => i.item);
   return (decisao?.subsidiosSolicitar || []).map((x) => x.item || x).filter(Boolean);
@@ -123,7 +136,7 @@ function gerarFichaSubsidios({ pacote, processo, analise, audiencia, prazoContes
   const cts = D.contratosDiscutidos(ficha, pacote);
   const prel = preliminares(pacote, decisao, analise);
   const mer = merito(ficha, decisao);
-  const docs = documentos(decisao, solicitacao, pacote);
+  const docs = documentos(decisao, solicitacao, pacote, (analise?.ingestao?.documentos || []).map((d) => d.nome || d.arquivo || ''));
   const desc = avulsos(ficha, pacote, decisao);
   const linhas = [
     `PASTA: ${processo?.novaPasta || ''}`,
