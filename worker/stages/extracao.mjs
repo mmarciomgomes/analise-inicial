@@ -82,6 +82,15 @@ export async function executar(ctx) {
   if (cpfFicha && cpfCadastro && cpfFicha !== cpfCadastro) alertas.push({ nivel: 'vermelho', texto: `CPF da inicial (${U.formatarCpf(cpfFicha)}) difere do cadastro do processo (${U.formatarCpf(cpfCadastro)}).` });
   const cpf = cpfFicha || cpfCadastro || null;
 
+  // impugnação da cláusula de alienação fiduciária do celular (V.2 dos contratos digitais): a equipe responde com
+  // parágrafo próprio no mérito (retorno 08/12/2026, pasta 487467)
+  const af = partes.filter((p) => p.titulo === 'PETIÇÃO INICIAL').flatMap((p) => p.paginas.map((x) => ({ ...x, docId: p.docId })))
+    .find((x) => /aliena[cç][aã]o\s+fiduci[aá]ria/i.test(x.texto));
+  if (af) {
+    const i = af.texto.search(/aliena[cç][aã]o\s+fiduci[aá]ria/i);
+    ficha.fatos = { ...(ficha.fatos || {}), impugnaAlienacaoFiduciaria: { valor: true, pagina: af.pagina, doc: String(af.docId), trecho: af.texto.slice(Math.max(0, i - 120), i + 120) } };
+  }
+
   const textoInicial = partes.filter((p) => p.titulo === 'PETIÇÃO INICIAL').flatMap((p) => p.paginas.map((x) => x.texto)).join('\n');
   await ctx.salvar({
     ficha,

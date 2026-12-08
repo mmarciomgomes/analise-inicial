@@ -2740,9 +2740,9 @@
   },
   "fichaDocumentosSeFaltar": [
     {
-      "_comentario": "Score do cliente: vem nos documentos do ProJuris (arquivo \"<CPF>score.pdf\"); sem ele, a equipe pede (retorno 07/12/2026, pasta 486886).",
+      "_comentario": "Score do cliente: vem nos documentos do ProJuris (\"<CPF>score.pdf\" ou a consulta SCPC \"Com SCORE CRÉDITO\" em \"<CPF com pontos>_<NOME>_<ddmmaa>_<hhmmss>.pdf\"); sem ele, a equipe pede (retorno 07/12/2026, pasta 486886; 08/12/2026, pastas 487467, 487623 e 487627).",
       "item": "SCORE",
-      "arquivo": "score",
+      "arquivo": "score|^\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}_",
       "teses": [
         "revisional"
       ]

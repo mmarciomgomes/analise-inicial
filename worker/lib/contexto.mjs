@@ -85,7 +85,12 @@ export async function documentosDoProcesso(db, idProcesso, { origem, ids } = {})
   // leitura da inicial: usa a seleção feita na tela; sem seleção, tira o que é claramente do próprio escritório (contestação, formulários, recibos...)
   if (ids?.length) { const set = new Set(ids.map(String)); return todos.filter((d) => set.has(String(d._id))); }
   const uteis = todos.filter((d) => !motivoExclusao(d));
-  return uteis.length ? uteis : todos;
+  // .zip fica de fora por padrão (o "download.zip" dos subsídios repete os arquivos já extraídos), mas, sem nenhum
+  // arquivo com cara de inicial, o zip do tribunal é onde ela está (pastas 487509 a 487587, 07/12/2026)
+  const comInicial = uteis.some((d) => /INIC|inicial|peti[cç][aã]o/i.test(String(d.originalName || '')));
+  const zips = comInicial ? [] : todos.filter((d) => /\.zip$/i.test(String(d.originalName || '')) && !['subsidio', 'analise-minuta', 'analise-ficha'].includes(d.origem));
+  const lista = [...uteis, ...zips];
+  return lista.length ? lista : todos;
 }
 
 // páginas de um segmento (peça) já classificado

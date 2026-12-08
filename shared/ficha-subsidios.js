@@ -105,6 +105,8 @@ function merito(ficha, decisao) {
   const mudaVencimento = (ficha?.pedidos || []).some((p) =>
     /\b(mudan\w*|altera\w*|adequa\w*|modifica\w*|prorroga\w*)\b[^.]{0,60}\bvencimento/i.test(String(p?.descricao || '')));
   if (mudaVencimento) itens.push('TESE VENCIMENTO DAS PARCELAS');
+  // a inicial impugna a alienação fiduciária do celular dada em garantia (cláusula V.2): parágrafo próprio (retorno 08/12/2026, pasta 487467)
+  if (v(ficha?.fatos?.impugnaAlienacaoFiduciaria)) itens.push('TESE ALIENAÇÃO FIDUCIÁRIA');
   return itens;
 }
 
@@ -120,11 +122,28 @@ function faltantes(decisao, pacote, nomesDocs) {
     .map((r) => r.item);
 }
 
-function documentos(decisao, solicitacao, pacote, nomesDocs = []) {
+// contrato citado na inicial sem nenhum documento do cliente na pasta (só vieram os de outro contrato): a equipe pede
+// os documentos dele (retorno 08/12/2026, pasta 487627: inicial cita 508060006620, pasta só com 041630050769)
+function contratoSemDocumentos(ficha) {
+  // o campo pode trazer mais de um número ("097002015071; 097002015292") e a inicial costuma pôr ou tirar zeros à
+  // esquerda ("0000506310000284" x "506310000284", "50400160654" x "050400160654")
+  const semZero = (x) => String(v(x) || '').replace(/\D/g, '').replace(/^0+/, '');
+  // e o dígito verificador ("518560014503-6": o documento do cliente vem sem ele)
+  const partes = String(v(ficha?.contratoIdentificado?.numero) || '').split(/[;,/]|\be\b/);
+  const nums = partes.map(semZero).filter((x) => x.length >= 6);
+  const semDv = partes.filter((x) => /\d\s*-\s*\d\s*$/.test(x)).map((x) => semZero(x.replace(/\s*-\s*\d\s*$/, '')));
+  const doCliente = (ficha?.contratosDoCliente || []).map(semZero).filter(Boolean);
+  if (!nums.length || !doCliente.length) return [];
+  const casa = (n) => doCliente.some((c) => c === n || (Math.min(c.length, n.length) >= 8 && (c.endsWith(n) || n.endsWith(c))));
+  return [...nums, ...semDv].some(casa) ? [] : [`DOCUMENTOS DO CONTRATO ${String(v(ficha.contratoIdentificado.numero)).trim()}`];
+}
+
+function documentos(decisao, solicitacao, pacote, nomesDocs = [], ficha = null) {
   const porTese = pacote?.fichaDocumentos;
   if (porTese) {
     const casa = (tese, p) => p !== '_comentario' && (tese === p || String(tese).startsWith(`${p}.`));
     return [...new Set([
+      ...contratoSemDocumentos(ficha),
       ...(decisao?.teses || []).flatMap((t) => Object.keys(porTese).filter((p) => casa(t.tese, p)).flatMap((p) => porTese[p])),
       ...faltantes(decisao, pacote, nomesDocs),
     ])];
@@ -141,7 +160,7 @@ function gerarFichaSubsidios({ pacote, processo, analise, audiencia, prazoContes
   const cts = D.contratosDiscutidos(ficha, pacote);
   const prel = preliminares(pacote, decisao, analise);
   const mer = merito(ficha, decisao);
-  const docs = documentos(decisao, solicitacao, pacote, (analise?.ingestao?.documentos || []).map((d) => d.nome || d.arquivo || ''));
+  const docs = documentos(decisao, solicitacao, pacote, (analise?.ingestao?.documentos || []).map((d) => d.nome || d.arquivo || ''), ficha);
   const desc = avulsos(ficha, pacote, decisao);
   const linhas = [
     `PASTA: ${processo?.novaPasta || ''}`,

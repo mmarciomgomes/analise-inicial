@@ -4,6 +4,7 @@ import { TextractClient, DetectDocumentTextCommand } from '@aws-sdk/client-textr
 import { PDFDocument } from 'pdf-lib';
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import crypto from 'node:crypto';
+import JSZip from 'jszip';
 
 export const S3_BUCKET = process.env.S3_BUCKET_ANALISE || 'gomjur-br'; // mesmo bucket do jur.js
 const REGIOES = { 'gomjur-br': 'sa-east-1', 'gomjur-us': 'us-west-2' };
@@ -53,7 +54,8 @@ export const semCarimbo = (texto) => String(texto || '').split('\n')
 const ehPdf = (doc) => /pdf/i.test(doc.mimeType || '') || /\.pdf$/i.test(doc.originalName || '');
 const ehImagem = (doc) => /^image\/(png|jpe?g|tiff)/i.test(doc.mimeType || '') || /\.(png|jpe?g|tiff?)$/i.test(doc.originalName || '');
 export const ehAudio = (doc) => /^audio\//i.test(doc.mimeType || '') || /\.(mp3|wav|ogg|m4a|opus|aac|wma)$/i.test(doc.originalName || '');
-export const suportado = (doc) => ehPdf(doc) || ehImagem(doc) || ehAudio(doc);
+export const ehZip = (doc) => /zip/i.test(doc.mimeType || '') || /\.zip$/i.test(doc.originalName || '');
+export const suportado = (doc) => ehPdf(doc) || ehImagem(doc) || ehAudio(doc) || ehZip(doc);
 
 async function ocrBytes(bytes) {
   const r = await tx().send(new DetectDocumentTextCommand({ Document: { Bytes: bytes } }));
@@ -146,7 +148,36 @@ export async function emParalelo(itens, n, fn) {
 export async function extrairPaginas(doc, buffer, opts) {
   if (ehPdf(doc)) return extrairPaginasPdf(buffer, opts);
   if (ehImagem(doc)) return [{ pagina: 1, texto: await ocrBytes(buffer), ocr: true }];
+  if (ehZip(doc)) return extrairPaginasZip(buffer, opts);
   return [];
+}
+
+// .zip baixado do tribunal (eproc: "<processo>_Evento1.zip" com "_1_INIC1.pdf", procuração, documentos...): as páginas
+// dos PDFs/imagens de dentro viram as páginas do próprio zip, em ordem de nome, com o nome do arquivo na 1ª página de
+// cada um (a classificação reconhece a inicial por ele). Pastas 487509 a 487587 (07/12/2026): só havia o zip e a
+// leitura parava em "inicial não encontrada".
+// eproc numera as peças do evento no fim do nome ("_1_INIC1.pdf", "_1_PROC2.pdf"): a inicial vem primeiro
+const ordemEproc = (nome) => Number((String(nome).match(/(\d+)\.\w+$/) || [])[1] ?? Infinity);
+
+async function extrairPaginasZip(buffer, opts = {}) {
+  const maxPaginas = opts.maxPaginas || 400;
+  const zip = await JSZip.loadAsync(buffer);
+  const entradas = Object.values(zip.files)
+    .filter((f) => !f.dir && !/(^|\/)(__MACOSX|\.)/.test(f.name) && (ehPdf({ originalName: f.name }) || ehImagem({ originalName: f.name })))
+    .sort((a, b) => ordemEproc(a.name) - ordemEproc(b.name) || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }));
+  const out = [];
+  for (const f of entradas) {
+    if (out.length >= maxPaginas) break;
+    const nome = f.name.split('/').pop();
+    const buf = await f.async('nodebuffer');
+    const pags = await extrairPaginas({ originalName: nome }, buf, { ...opts, maxPaginas: maxPaginas - out.length }).catch(() => []);
+    pags.forEach((pg, i) => out.push({
+      pagina: out.length + 1,
+      texto: i === 0 ? `[ARQUIVO DO ZIP: ${nome}]\n${pg.texto}` : pg.texto,
+      ocr: pg.ocr,
+    }));
+  }
+  return out;
 }
 
 // metadados que ajudam a detectar edição (alerta, nunca conclusão)

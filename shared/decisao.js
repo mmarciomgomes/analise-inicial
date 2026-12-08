@@ -323,6 +323,15 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos, hoj
       t.motivo = `${t.motivo} · modalidade pelo canal: ${mf.criterio} (contrato ${mf.contrato})`;
     }
   }
+  // outro contrato negado na inicial foi gerado sem proposta (termo de refinanciamento automático): a equipe indica também
+  // a FRAUDE REFIN RECORRENTE, além da modalidade do contrato principal (retorno 08/12/2026, pasta 487467)
+  if (validas.has('fraude.refin') && base.teses.some((t) => /^fraude(\.|$)/.test(t.tese)) && !base.teses.some((t) => t.tese === 'fraude.refin')) {
+    const citados = new Set([v(ficha?.contratoIdentificado?.numero), ...(ficha?.contratos || []).map((c) => v(c?.numero))].map(soDigitos).filter(Boolean));
+    const refin = Object.entries(ficha?.canaisContratos || {}).find(([n, o]) => citados.has(n) && o?.automatico && !o?.canal && n !== mf?.contrato);
+    if (refin) {
+      base.teses.push({ tese: 'fraude.refin', papel: 'principal', motivo: `Contrato ${refin[0]}, negado na inicial, foi gerado sem proposta (refin recorrente/automático, Manual 6.1)`, confianca: null, regra: 'canal-refin' });
+    }
+  }
   ajustarExibicao(base.teses, { ficha, segmentos, produto: fatos.produto, cfg: pacote?.exibicao });
   let dec = executarRegras(pacote?.regras, fatos, 'triagem', base);
   dec = consolidarTeses(dec, pacote);
