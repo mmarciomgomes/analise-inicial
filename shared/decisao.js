@@ -68,7 +68,55 @@ function empresasNoTexto(texto, pacote) {
   return Array.from(ids);
 }
 
-function derivarProduto(fichaP, triagemLLM) {
+// o número citado na inicial às vezes vem truncado ("7412") ou com zeros a mais/menos: vale a forma do cadastro do cliente
+function comoNoCliente(n, doCliente) {
+  const d = soDigitos(n);
+  if (!d) return n;
+  const semZeros = (x) => x.replace(/^0+/, '');
+  const achados = doCliente.filter((c) => { const cd = soDigitos(c); return semZeros(cd) === semZeros(d) || (d.length >= 4 && cd.endsWith(d)); });
+  return achados.length === 1 ? achados[0] : n;
+}
+
+// pacote.contratoDigitos: tamanho do número no sistema do cliente ("0000063720020702" => "063720020702")
+function noFormato(n, digitos) {
+  const d = soDigitos(n);
+  if (!digitos || !d || d !== String(n).trim()) return n;
+  if (d.length > digitos && /^0+$/.test(d.slice(0, d.length - digitos))) return d.slice(-digitos);
+  if (d.length < digitos && d.length >= digitos - 2) return d.padStart(digitos, '0');
+  return d;
+}
+
+// contratos discutidos (ficha de subsídios e tela da triagem): o identificado + os outros que a inicial cita e o cliente
+// tem (revisão em cadeia, refinanciamento: pasta 486632). Sem documentos do cliente, todos os citados com número de
+// contrato (pasta 487412: dez refinanciamentos; acordos de 8 dígitos ficam de fora).
+function contratosDiscutidos(ficha, pacote) {
+  const fichaP = fichaPlana(ficha || {});
+  const doCliente = fichaP.contratosDoCliente || [];
+  const id = fichaP.contratoIdentificado?.numero;
+  const digitos = pacote?.contratoDigitos;
+  const ehContrato = (n) => !digitos || soDigitos(noFormato(n, digitos)).length >= digitos - 2;
+  const numeros = (fichaP.contratos || []).map((c) => c?.numero).filter(Boolean);
+  const citados = doCliente.length
+    ? numeros.map((n) => comoNoCliente(n, doCliente)).filter((n) => doCliente.includes(n))
+    : numeros.filter(ehContrato);
+  const lista = id ? [comoNoCliente(id, doCliente), ...citados]
+    : citados.length ? citados
+      : doCliente.length ? doCliente
+        : numeros;
+  return [...new Set(lista.map((n) => noFormato(n, digitos)))];
+}
+
+// empresa do grupo pelo CNPJ do contrato do cliente (canaisContratos[n].empresa), quando todos os discutidos são da mesma
+function empresaDosContratos(fichaP, pacote) {
+  const canais = fichaP?.canaisContratos || {};
+  const ids = new Set(contratosDiscutidos(fichaP, pacote).map((n) => canais[soDigitos(n)]?.empresa).filter(Boolean));
+  return ids.size === 1 ? [...ids][0] : null;
+}
+
+function derivarProduto(fichaP, triagemLLM, pacote) {
+  // o contrato da CFI é empréstimo pessoal, ainda que a inicial o chame de consignado (pasta 487328)
+  const empresa = (pacote?.empresas || []).find((e) => e.id === empresaDosContratos(fichaP, pacote));
+  if (empresa?.produtoDoContrato) return empresa.produtoDoContrato;
   const doLLM = triagemLLM?.produto;
   if (doLLM && doLLM !== 'nao_identificado') return doLLM;
   const contratos = Array.isArray(fichaP?.contratos) ? fichaP.contratos : [];
@@ -111,6 +159,24 @@ function subsidiosDaMatriz(pacote, teses) {
   return itens;
 }
 
+// fim de cada contrato citado na inicial: "até 01/10/2019" do trecho ou contratação + nº de parcelas (meses).
+// Para estimar a prescrição já na triagem, quando o cliente ainda não mandou os demonstrativos (pasta 487412).
+// => { fimMaisRecente: 'aaaa-mm-dd' | null, semFim: quantos não deu para calcular, total }
+function fimDosContratos(fichaP) {
+  const contratos = (fichaP?.contratos || []).filter((c) => c?.numero && c?.produto !== 'outro');
+  let maisRecente = null;
+  let semFim = 0;
+  for (const c of contratos) {
+    const ate = String(c.trecho || '').match(/at[eé]\s+(\d{2}\/\d{2}\/\d{4})/i);
+    let fim = ate ? toDate(ate[1]) : null;
+    const ini = toDate(c.dataContratacao);
+    if (!fim && ini && Number(c.qtdParcelas) > 0) fim = new Date(Date.UTC(ini.getUTCFullYear(), ini.getUTCMonth() + Number(c.qtdParcelas), ini.getUTCDate()));
+    if (!fim) { semFim++; continue; }
+    if (!maisRecente || fim > maisRecente) maisRecente = fim;
+  }
+  return { fimMaisRecente: maisRecente ? hojeISO(maisRecente) : null, semFim, total: contratos.length };
+}
+
 function montarFatos({ pacote, ficha, triagemLLM, diligencias, sag, contrato, decisaoJudicial, hoje }) {
   const fichaP = fichaPlana(ficha || {});
   // fichas antigas: o campo do benefício tinha o nome da empresa (recebeBeneficioPeloBancoCrefisa)
@@ -122,7 +188,8 @@ function montarFatos({ pacote, ficha, triagemLLM, diligencias, sag, contrato, de
     ficha: fichaP,
     triagemLLM: triagemLLM || {},
     diligencias: diligencias || {},
-    produto: derivarProduto(fichaP, triagemLLM),
+    produto: derivarProduto(fichaP, triagemLLM, pacote),
+    contratosInicial: fimDosContratos(fichaP),
     // réus do grupo = os da inicial + os que o tribunal cadastrou (o tribunal também cadastra réus)
     poloEmpresas: Array.from(new Set([...empresasNoPolo(fichaP, pacote), ...empresasNoTexto(diligencias?.capa?.poloPassivo, pacote)])),
     poloEmpresasTribunal: empresasNoTexto(diligencias?.capa?.poloPassivo, pacote),
@@ -143,7 +210,8 @@ const casaPrefixo = (tese, prefixos) => (prefixos || []).some((p) => tese === p 
  *           semPrincipalEm[] (prefixos de tese principal), reconhecimentoEm[] (resposta "reconhece a contratação"),
  *           excetoSeAplicada[] (ids de políticas que, se aplicadas, impedem esta),
  *           contratoPrefixos[] (algum contrato discutido — o identificado ou os citados na inicial — começa assim),
- *           fatosSemTexto (regex, sem distinguir maiúsculas: o resumo dos fatos da inicial não a menciona)
+ *           fatosSemTexto (regex, sem distinguir maiúsculas: o resumo dos fatos da inicial não a menciona),
+ *           fatosComTexto (regex ou lista de regex: os fatos da inicial mencionam todas)
  *   acoes:  remover { prefixos?, papel?, excetoPrefixos? }, manterSomente[], promover[] (viram principal),
  *           rebaixarPrincipais (todas as principais viram subsidiárias), garantir { tese, papel, motivo, sePrefixoAusente?, inicio? }
  *   texto do alerta aceita {removidas} e {antes}.
@@ -162,6 +230,7 @@ function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null, contra
     if (q.reconhecimentoEm && !q.reconhecimentoEm.includes(reconhece)) continue;
     if (q.contratoPrefixos && !contratos.some((c) => q.contratoPrefixos.some((p) => c.startsWith(p)))) continue;
     if (q.fatosSemTexto && new RegExp(q.fatosSemTexto, 'i').test(fatos)) continue;
+    if (q.fatosComTexto && ![].concat(q.fatosComTexto).every((r) => new RegExp(r, 'i').test(fatos))) continue;
     aplicadas.add(pol.id);
 
     const a = pol.acoes || {};
@@ -282,6 +351,7 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos, hoj
   dec.precisaRevisao = precisaRevisao(dec, triagemLLM);
   dec.produto = fatos.produto;
   dec.poloEmpresasIndicadas = fatos.poloEmpresas;
+  dec.contratosDiscutidos = contratosDiscutidos(ficha, pacote);
   return dec;
 }
 
@@ -425,7 +495,7 @@ const diligenciasEfetivas = (analise) => ({ ...(analise?.diligencias || {}), con
 
 module.exports = {
   conexaoEfetiva, diligenciasEfetivas,
-  fichaPlana, empresasNoPolo, empresasNoTexto, derivarProduto, subsidiosDaMatriz, montarFatos,
+  fichaPlana, empresasNoPolo, empresasNoTexto, derivarProduto, subsidiosDaMatriz, montarFatos, contratosDiscutidos, fimDosContratos,
   decidirTriagem, decidirParecer, precisaRevisao, escolherContrato,
   preClassificarAcoes, enquadrarRelacao, nomeTese, nomePreliminar, hojeISO, v,
 };

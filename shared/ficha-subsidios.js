@@ -44,37 +44,6 @@ function fatal({ processo, ficha, capa, audiencia, prazoContestacao, tz }) {
   return 'AG. CITAÇÃO';
 }
 
-// o número citado na inicial às vezes vem truncado ("7412") ou com zeros a mais/menos: vale a forma do cadastro do cliente
-function comoNoCliente(n, doCliente) {
-  const d = U.soDigitos(n);
-  if (!d) return n;
-  const semZeros = (x) => x.replace(/^0+/, '');
-  const achados = doCliente.filter((c) => { const cd = U.soDigitos(c); return semZeros(cd) === semZeros(d) || (d.length >= 4 && cd.endsWith(d)); });
-  return achados.length === 1 ? achados[0] : n;
-}
-
-// pacote.contratoDigitos: tamanho do número no sistema do cliente ("0000063720020702" => "063720020702")
-function noFormato(n, digitos) {
-  const d = U.soDigitos(n);
-  if (!digitos || !d || d !== String(n).trim()) return n;
-  if (d.length > digitos && /^0+$/.test(d.slice(0, d.length - digitos))) return d.slice(-digitos);
-  if (d.length < digitos && d.length >= digitos - 2) return d.padStart(digitos, '0');
-  return d;
-}
-
-function contratos(ficha, pacote) {
-  const doCliente = ficha?.contratosDoCliente || [];
-  const id = v(ficha?.contratoIdentificado?.numero);
-  // os outros contratos que a inicial cita e o cliente tem também vão (revisão em cadeia, refinanciamento: pasta 486632)
-  const citados = (ficha?.contratos || []).map((c) => v(c?.numero)).filter(Boolean)
-    .map((n) => comoNoCliente(n, doCliente)).filter((n) => doCliente.includes(n));
-  const lista = id ? [comoNoCliente(id, doCliente), ...citados]
-    : citados.length ? citados
-      : doCliente.length ? doCliente
-        : (ficha?.contratos || []).map((c) => v(c?.numero)).filter(Boolean);
-  return [...new Set(lista.map((n) => noFormato(n, pacote?.contratoDigitos)))];
-}
-
 // "EXCLUSÃO DO BANCO" quando a inicial traz a empresa certa junto de outra; "RETIFICAÇÃO PARA CONSTAR CFI" quando traz só a errada.
 // Vale o cadastro do tribunal: se a capa não tem a empresa certa, é retificação, ainda que a inicial cite as duas (feedback 04/12, pasta 484498)
 function polo(pacote, decisao, capa) {
@@ -113,8 +82,10 @@ function preliminares(pacote, decisao, analise) {
   });
 }
 
-// pacote.encargosAvulsos: valores de encargo de atraso que a equipe anota junto do contrato ("DESCONTOS DE R$ 33,39")
-function avulsos(ficha, pacote) {
+// pacote.encargosAvulsos: valores de encargo de atraso que a equipe anota junto do contrato ("DESCONTOS DE R$ 33,39").
+// Só quando a defesa é de desconto: na revisional o encargo aparece no extrato, mas não é o que se impugna (pastas 487034, 487406)
+function avulsos(ficha, pacote, decisao) {
+  if (!(decisao?.teses || []).some((t) => /^desconto/.test(t.tese))) return [];
   const lista = (pacote?.encargosAvulsos || []).map(Number);
   const achados = new Set();
   for (const d of ficha?.fatos?.valoresDescontados || []) {
@@ -149,11 +120,11 @@ function gerarFichaSubsidios({ pacote, processo, analise, audiencia, prazoContes
   const ficha = analise?.ficha || {};
   const decisao = analise?.triagem?.aprovada || analise?.triagem?.decisao || {};
   const teses = [...(decisao.teses || [])].sort((a, b) => (a.papel === 'principal' ? 0 : 1) - (b.papel === 'principal' ? 0 : 1));
-  const cts = contratos(ficha, pacote);
+  const cts = D.contratosDiscutidos(ficha, pacote);
   const prel = preliminares(pacote, decisao, analise);
   const mer = merito(ficha, decisao);
   const docs = documentos(decisao, solicitacao, pacote);
-  const desc = avulsos(ficha, pacote);
+  const desc = avulsos(ficha, pacote, decisao);
   const linhas = [
     `PASTA: ${processo?.novaPasta || ''}`,
     `FATAL: ${fatal({ processo, ficha, capa: analise?.diligencias?.capa, audiencia, prazoContestacao, tz })}`,

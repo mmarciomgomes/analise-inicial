@@ -69,7 +69,7 @@ export async function executar(ctx) {
       const pags = await paginasDoSegmento(db, { ...s, paginaFinal: Math.min(s.paginaFinal, s.paginaInicial + 2) });
       porDoc.set(String(s.docId), `${porDoc.get(String(s.docId)) || ''} ${pags.map((p) => p.texto).join(' ')}`);
     }
-    ficha.canaisContratos = C.canaisDosContratos([...porDoc].map(([id, texto]) => ({ nome: nomeDoc.get(id) || '', texto })), cfgCanal);
+    ficha.canaisContratos = C.canaisDosContratos([...porDoc].map(([id, texto]) => ({ nome: nomeDoc.get(id) || '', texto })), cfgCanal, ctx.pacote.empresas);
     ficha.modalidadeFraude = C.modalidadeFraude(ficha.canaisContratos, ficha.contratoIdentificado?.numero?.valor ?? ficha.contratoIdentificado?.numero, cfgCanal);
   }
 

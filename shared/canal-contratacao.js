@@ -7,12 +7,14 @@ const re = (s) => (s ? new RegExp(s) : null);
 
 /**
  * docs: [{ nome, texto }] dos documentos do cliente (o nº do contrato vem no nome do arquivo).
- * => { [numero]: { canal, data, automatico, contratoLido, rodape } }
+ * empresas: pacote.empresas ({ id, cnpj }), para saber de qual empresa do grupo é o contrato.
+ * => { [numero]: { canal, data, automatico, contratoLido, rodape, empresa } }
  *   canal: valor do pacote (whats, app, web, toscana...) pela trilha ou pelo rodapé do contrato
  *   automatico: rodapé sem canal ("Proposta emitida via )"), contrato gerado sem proposta (refin)
  *   contratoLido/rodape: o contrato foi lido e tem (ou não) o rodapé de proposta digital
+ *   empresa: id da única empresa do grupo cujo CNPJ aparece no contrato
  */
-function canaisDosContratos(docs, cfg) {
+function canaisDosContratos(docs, cfg, empresas) {
   if (!cfg) return {};
   const valores = cfg.valores || {};
   const sinais = (cfg.sinais || []).map(re);
@@ -37,6 +39,9 @@ function canaisDosContratos(docs, cfg) {
     if (ehContrato?.test(nome) && s.length > 200) {
       o.contratoLido = true;
       if (p || (cfg.marcaRodape && s.includes(cfg.marcaRodape))) o.rodape = true;
+      const digitos = s.replace(/\D/g, '');
+      const doGrupo = (empresas || []).filter((e) => e.cnpj && digitos.includes(String(e.cnpj).replace(/\D/g, '')));
+      if (doGrupo.length === 1) o.empresa = doGrupo[0].id;
     }
   }
   return res;
