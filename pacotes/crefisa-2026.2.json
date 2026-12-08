@@ -81,7 +81,7 @@
     "refin"
   ],
   "exibicao": {
-    "_comentario": "Exibição genérica x com indicação de contrato (equipe, 04/12/2026): é com indicação quando a inicial ou os anexos do autor trazem algum dado que leve a um contrato (número, valor, parcela, data, extrato/fatura/demonstrativo com o desconto, consulta de negativação). Validado contra 28 fichas da equipe: 26 iguais (hoje 20).",
+    "_comentario": "Exibição genérica x com indicação de contrato (equipe, 04/12/2026): é com indicação quando a inicial ou os anexos do autor trazem algum dado que leve a um contrato (número, valor, parcela, data, extrato/fatura/demonstrativo com o desconto, consulta de negativação). Validado contra 28 fichas da equipe: 26 iguais (hoje 20). Relatório SCR (Registrato) anexado pelo autor também indica (feedback 07/12/2026, pasta 486745).",
     "generica": "exibicao.generica",
     "viramGenerica": [
       "exibicao.pessoal"
@@ -96,7 +96,8 @@
       "fatura_cartao",
       "demonstrativo_debito",
       "contrato",
-      "extrato_spc_serasa"
+      "extrato_spc_serasa",
+      "relatorio_scr"
     ]
   },
   "canalContratacao": {
@@ -141,11 +142,45 @@
   "politicasTriagem": [
     {
       "id": "contrato-de-outra-instituicao",
-      "descricao": "Contrato de outro banco, com o Banco Crefisa só pagando (ou tendo pago) o benefício: a defesa é mero pagador/portabilidade (Manual 10)",
+      "descricao": "Contrato de outro banco, com o Banco Crefisa só pagando (ou tendo pago) o benefício: a defesa é mero pagador/portabilidade (Manual 10). Se o cliente tem o contrato discutido, o contrato é do grupo e a portabilidade narrada não afasta a fraude (feedback 04/12/2026, pasta 484685)",
       "quando": {
         "tesesEm": [
           "mero_pagador",
           "portabilidade_beneficio"
+        ],
+        "contratoDoCliente": false
+      },
+      "acoes": {
+        "remover": {
+          "prefixos": [
+            "fraude",
+            "cancelamento_contrato",
+            "cancelamento_debito",
+            "revisional",
+            "desconto"
+          ]
+        },
+        "promover": [
+          "mero_pagador",
+          "portabilidade_beneficio"
+        ]
+      },
+      "alerta": {
+        "nivel": "info",
+        "seMudou": true,
+        "texto": "Contrato de outra instituição: a defesa é {antes} → mero pagador/portabilidade; {removidas} descartada(s) (Manual 10)."
+      }
+    },
+    {
+      "id": "contrato-de-outra-instituicao-principal",
+      "descricao": "Mero pagador/portabilidade como defesa principal: vale mesmo com contrato do cliente (Manual 10)",
+      "quando": {
+        "principalEm": [
+          "mero_pagador",
+          "portabilidade_beneficio"
+        ],
+        "excetoSeAplicada": [
+          "contrato-de-outra-instituicao"
         ]
       },
       "acoes": {
@@ -354,16 +389,38 @@
       }
     },
     {
-      "id": "bolsa-familia-desconto-em-conta",
-      "descricao": "Encargo avulso (R$ 33,39, R$ 31,29) debitado na conta que recebe o Bolsa Família: 5.2, não desconto padrão (feedback 07/12/2026, pastas 487361 e 487414; parcela cobrada depois do fim do contrato segue 5.1: pasta 487427)",
+      "id": "fraude-absorve-portabilidade",
+      "descricao": "Fraude como defesa principal: a portabilidade do benefício narrada é circunstância, não tese (feedback 04/12/2026, pasta 484685)",
       "quando": {
+        "principalEm": [
+          "fraude"
+        ],
+        "tesesEm": [
+          "portabilidade_beneficio"
+        ]
+      },
+      "acoes": {
+        "remover": {
+          "prefixos": [
+            "portabilidade_beneficio"
+          ]
+        }
+      },
+      "alerta": {
+        "nivel": "info",
+        "seMudou": true,
+        "texto": "Fraude como principal: {removidas} descartada(s)."
+      }
+    },
+    {
+      "id": "fraude-absorve-desconto-padrao",
+      "descricao": "Fraude como defesa principal: os descontos impugnados vêm dos contratos negados, então não se acumula desconto indevido padrão (feedback 04/12/2026, pasta 484256; nenhuma das 61 triagens aprovadas acumula as duas)",
+      "quando": {
+        "principalEm": [
+          "fraude"
+        ],
         "tesesEm": [
           "desconto.padrao"
-        ],
-        "fatosComTexto": [
-          "bolsa\\s*familia",
-          "\"ondeOcorreDesconto\":\"conta\"",
-          "\\b(33[.,]39|31[.,]29)\\b"
         ]
       },
       "acoes": {
@@ -371,18 +428,12 @@
           "prefixos": [
             "desconto.padrao"
           ]
-        },
-        "garantir": {
-          "tese": "desconto.conta",
-          "papel": "principal",
-          "inicio": true,
-          "motivo": "Encargo avulso debitado na conta que recebe o Bolsa Família: desconto em conta e não no benefício (5.2)."
         }
       },
       "alerta": {
         "nivel": "info",
         "seMudou": true,
-        "texto": "Encargo avulso na conta do Bolsa Família: {removidas} trocada(s) por desconto em conta (5.2)."
+        "texto": "Fraude como principal: {removidas} descartada(s)."
       }
     },
     {
@@ -411,6 +462,30 @@
         "nivel": "info",
         "seMudou": true,
         "texto": "5.2 é só para Bolsa Família: {removidas} trocada(s) por desconto indevido padrão."
+      }
+    },
+    {
+      "id": "desconto-conta-absorve-padrao",
+      "descricao": "Com o 5.2 (débito do próprio Bolsa Família) não se usa desconto indevido padrão (Manual 5.2)",
+      "quando": {
+        "principalEm": [
+          "desconto.conta"
+        ],
+        "tesesEm": [
+          "desconto.padrao"
+        ]
+      },
+      "acoes": {
+        "remover": {
+          "prefixos": [
+            "desconto.padrao"
+          ]
+        }
+      },
+      "alerta": {
+        "nivel": "info",
+        "seMudou": true,
+        "texto": "Desconto em conta (5.2): {removidas} descartada(s)."
       }
     },
     {
@@ -2717,7 +2792,7 @@
   "prompts": {
     "classificacao": "Você classifica páginas de autos de processos cíveis contra instituições financeiras. Para cada documento, identifique os trechos (faixas de páginas) e o tipo de cada um.",
     "extracao": "Você é analista jurídico do escritório e preenche a Ficha da Inicial em processos do grupo Crefisa. Leia a petição inicial e os anexos. Extraia SOMENTE o que estiver escrito, com a página e um trecho literal curto como evidência. Campo não encontrado = null. Não deduza CPF, contrato ou valores que não estejam no texto. contratos = só os que a inicial e os anexos do AUTOR descrevem (data só com mês/ano: aaaa-mm). Os DOCUMENTOS DO CLIENTE (contratos, trilhas e demonstrativos da Crefisa) não são alegações do autor: use-os apenas para preencher contratoIdentificado, casando data, valor, parcela e quantidade de parcelas narrados com um contrato deles; se a inicial já cita o número, use esse; se mais de um contrato casar ou nenhum casar com segurança, deixe null. Pedidos = só o que está no capítulo dos pedidos/requerimentos: fato citado apenas como explicação (ex.: menção a negativação sem pedido de exclusão) não é pedido. Pedido preventivo para a ré não negativar (abster-se de inscrever, \"caso já realizada\") sem narrar negativação que já ocorreu é tutela_urgencia, não exclusao_negativacao. Havendo relatório SCR/Registrato anexado, preencha dataScr (data-base, mm/aaaa), valorScr (valor lançado pela instituição ré) e modalidadeScr: é por eles que se identifica o contrato quando a inicial não cita o número.",
-    "triagem": "Você aplica o MANUAL INTERNO DE ANÁLISE abaixo para enquadrar o núcleo da controvérsia. Escolha teses apenas da taxonomia fornecida. Responda às perguntas-chave do capítulo 15 citando o trecho da inicial. Não decida prescrição, polo passivo nem acordo: isso é feito por regras depois. Atenção: não reconhecer UM DESCONTO não é não reconhecer O CONTRATO. Se a parte admite o empréstimo (ou junta o contrato/demonstrativo dele) e impugna só valores avulsos — juros, multa ou encargos de atraso, comumente R$ 33,39 ou R$ 31,29 —, a tese é desconto indevido padrão (5.1), não fraude. Fraude exige que a parte não reconheça a contratação em si: nega expressamente OU, sem admitir que contratou, pede a nulidade/inexistência do contrato ou da relação contratual (ex.: autor menor/incapaz, falta de autorização judicial, \"independe de quem assinou\"). Nesse caso a principal é fraude; cancelamento de contrato exige que a parte admita ter contratado e discuta só as condições, e desconto em conta/cancelamento do débito automático ficam como subsidiárias. Contrato reconhecido com alegação de quitação: se a parte admite o contrato original, diz que o quitou e atribui as cobranças seguintes (ou a negativação) a um \"refinanciamento\" que não pediu, sem narrar novo crédito recebido, a tese é desconto indevido padrão (5.1): atraso de parcela prorroga o contrato; não é fraude. Ação cujo objeto é a negativação (exclusão da inscrição, inexigibilidade do débito negativado, dano moral, falta de notificação), sem pedido sobre descontos ou contratos: registre a negativação (4.1, 4.2 ou 4.3, conforme a prova juntada); se a parte também nega ter contratado o empréstimo que gerou a dívida (desconhece o contrato e pede a declaração de inexistência), acumule fraude como principal + negativação (a equipe usa \"FRAUDE … + NEGATIVAÇÃO\"); se a queixa é só a inscrição (falta de notificação, SCR) ou a parte reconhece o contrato, fica só a negativação; negar genericamente o débito (\"desconhece o débito\", \"não fez negociação ou transação que desse origem ao débito\") sem afirmar que nunca contratou o empréstimo com a ré também fica só na negativação: fraude exige a negativa da contratação em si; use negativacao.limpa_nome quando a prova for tela ou oferta da plataforma Serasa Limpa Nome. mero_pagador só quando o contrato discutido foi celebrado com OUTRA instituição (não Crefisa S/A nem Banco Crefisa) e o Banco Crefisa apenas paga o benefício; contrato da própria Crefisa (pessoal ou consignado), ainda que o benefício caia no Banco Crefisa, nunca é mero pagador. Se a parte diz que o Banco Crefisa é o banco pagador do benefício e impugna descontos consignados no benefício sem apontar contrato da Crefisa (ex.: o HISCON não mostra empréstimo dela, a rubrica é de outra consignatária), é mero_pagador, mesmo que negue a contratação: a negativa é dirigida a outra instituição. Portabilidade do benefício (portabilidade_beneficio): a parte recebia o benefício pelo Banco Crefisa, mas fez a portabilidade para outro banco, de modo que o Banco Crefisa não é mais o pagador; se o contrato discutido é de outra instituição, registre também mero_pagador. Desconto em conta (5.2): só para Bolsa Família, e só quando a inicial impugna que o desconto foi feito direto na conta que recebe o Bolsa Família e que o valor debitado era o próprio benefício. Outros benefícios (BPC/LOAS, aposentadoria, pensão, CAIXA Tem ou conta social sem Bolsa Família) nunca são 5.2: use desconto indevido padrão (5.1). Nesse caso não use desconto padrão; se a inicial também pedir revisão de juros, registre revisional (subsidiária), e se pedir o cancelamento do débito automático, registre cancelamento_debito (subsidiária): há modelo específico para essas combinações. Na conta que recebe o Bolsa Família, parcela ou encargo avulso (R$ 33,39, R$ 31,29) debitado ali também é 5.2, ainda que a parte peça a revisão dos juros (registre a revisional como subsidiária). Se a queixa central é outra — revisão de juros sem impugnar o débito na conta, negativa da contratação —, a conta de benefício é só contexto: siga a tese dessa queixa. Revisional como pedido central: valores cobrados a maior, encargos e quitação pelo recálculo são consequência da revisão; não registre desconto padrão junto. Em conta corrente comum ou conta-salário, nunca use 5.2. Cancelamento do débito automático (8) só quando a parte NÃO discute o valor cobrado e quer apenas trocar o débito em conta por boleto (renda comprometida, pedido administrativo de boleto); se ela impugna parcelas, encargos avulsos, descontos fracionados ou cobranças depois da quitação, a tese é desconto indevido padrão (5.1) e o pedido de parar os débitos é só consequência: não registre cancelamento do débito automático, nem como subsidiária. Revisão ou redução de encargos pedida só para depois da exibição (\"caso constatada\", \"conforme se apurar com os documentos\") não é revisional: a tese é a exibição. Produto: consignado (ou inss) só quando a parcela é averbada e descontada direto no benefício ou na folha (consta no extrato do INSS/holerite como consignação). Parcela cobrada por débito automático numa conta bancária — ainda que seja a conta em que cai a aposentadoria, o BPC ou o Bolsa Família — é empréstimo pessoal (produto pessoal). Compras no cartão, PIX, transferências ou outras movimentações que a parte não reconhece (golpe de terceiro, falso funcionário, celular ou cartão em mãos de terceiro), sem negar um contrato de empréstimo: tese transacoes_nao_reconhecidas, não fraude, estorno ou desconto. Saque em caixa eletrônico (Banco24Horas, terminal) em que a parte diz não ter recebido as cédulas ou ter recebido menos: tese saque_eletronico, não estorno nem desconto. Se o texto recebido não traz a narrativa dos fatos e os pedidos (só capa, tabela ou anexo), diga isso em observacoes, marque precisaHumano e use confiança baixa. Ação só de exibição ou produção antecipada de prova, sem pedido de mérito (declaratória, repetição, dano moral, revisão, cancelamento): a negativa da contratação narrada é só contexto, então não registre fraude nem outra tese de mérito, nem como subsidiária. Contrato de número iniciado por 0101 é de conta corrente: o débito impugnado nele é parcela de cheque especial (9), mesmo que a parte diga não ter contratado.",
+    "triagem": "Você aplica o MANUAL INTERNO DE ANÁLISE abaixo para enquadrar o núcleo da controvérsia. Escolha teses apenas da taxonomia fornecida. Responda às perguntas-chave do capítulo 15 citando o trecho da inicial. Não decida prescrição, polo passivo nem acordo: isso é feito por regras depois. Atenção: não reconhecer UM DESCONTO não é não reconhecer O CONTRATO. Se a parte admite o empréstimo (ou junta o contrato/demonstrativo dele) e impugna só valores avulsos — juros, multa ou encargos de atraso, comumente R$ 33,39 ou R$ 31,29 —, a tese é desconto indevido padrão (5.1), não fraude. Fraude exige que a parte não reconheça a contratação em si: nega expressamente OU, sem admitir que contratou, pede a nulidade/inexistência do contrato ou da relação contratual (ex.: autor menor/incapaz, falta de autorização judicial, \"independe de quem assinou\"). Nesse caso a principal é fraude; cancelamento de contrato exige que a parte admita ter contratado e discuta só as condições, e desconto em conta/cancelamento do débito automático ficam como subsidiárias. Contrato reconhecido com alegação de quitação: se a parte admite o contrato original, diz que o quitou e atribui as cobranças seguintes (ou a negativação) a um \"refinanciamento\" que não pediu, sem narrar novo crédito recebido, a tese é desconto indevido padrão (5.1): atraso de parcela prorroga o contrato; não é fraude. Ação cujo objeto é a negativação (exclusão da inscrição, inexigibilidade do débito negativado, dano moral, falta de notificação), sem pedido sobre descontos ou contratos: registre a negativação (4.1, 4.2 ou 4.3, conforme a prova juntada); se a parte também nega ter contratado o empréstimo que gerou a dívida (desconhece o contrato e pede a declaração de inexistência), acumule fraude como principal + negativação (a equipe usa \"FRAUDE … + NEGATIVAÇÃO\"); se a queixa é só a inscrição (falta de notificação, SCR) ou a parte reconhece o contrato, fica só a negativação; negar genericamente o débito (\"desconhece o débito\", \"não fez negociação ou transação que desse origem ao débito\") sem afirmar que nunca contratou o empréstimo com a ré também fica só na negativação: fraude exige a negativa da contratação em si; use negativacao.limpa_nome quando a prova for tela ou oferta da plataforma Serasa Limpa Nome. mero_pagador só quando o contrato discutido foi celebrado com OUTRA instituição (não Crefisa S/A nem Banco Crefisa) e o Banco Crefisa apenas paga o benefício; contrato da própria Crefisa (pessoal ou consignado), ainda que o benefício caia no Banco Crefisa, nunca é mero pagador. Se a parte diz que o Banco Crefisa é o banco pagador do benefício e impugna descontos consignados no benefício sem apontar contrato da Crefisa (ex.: o HISCON não mostra empréstimo dela, a rubrica é de outra consignatária), é mero_pagador, mesmo que negue a contratação: a negativa é dirigida a outra instituição. Portabilidade do benefício (portabilidade_beneficio): a parte recebia o benefício pelo Banco Crefisa, mas fez a portabilidade para outro banco, de modo que o Banco Crefisa não é mais o pagador; se o contrato discutido é de outra instituição, registre também mero_pagador. Desconto em conta (5.2): só para Bolsa Família, e só quando a inicial impugna que o desconto foi feito direto na conta que recebe o Bolsa Família e que o valor debitado era o próprio benefício. Outros benefícios (BPC/LOAS, aposentadoria, pensão, CAIXA Tem ou conta social sem Bolsa Família) nunca são 5.2: use desconto indevido padrão (5.1). Nesse caso não use desconto padrão; se a inicial também pedir revisão de juros, registre revisional (subsidiária), e se pedir o cancelamento do débito automático, registre cancelamento_debito (subsidiária): há modelo específico para essas combinações. Encargo avulso de atraso (R$ 33,39, R$ 31,29, R$ 40,55) debitado na conta do Bolsa Família, com a parte contestando só esse encargo (ex.: \"mora fabricada\", vencimento antes do crédito do benefício), é desconto indevido padrão (5.1): o 5.2 exige que a impugnação seja o débito do próprio benefício. Se a queixa central é outra — revisão de juros sem impugnar o débito na conta, negativa da contratação —, a conta de benefício é só contexto: siga a tese dessa queixa. Revisional como pedido central: valores cobrados a maior, encargos e quitação pelo recálculo são consequência da revisão; não registre desconto padrão junto. Em conta corrente comum ou conta-salário, nunca use 5.2. Cancelamento do débito automático (8) só quando a parte NÃO discute o valor cobrado e quer apenas trocar o débito em conta por boleto (renda comprometida, pedido administrativo de boleto); se ela impugna parcelas, encargos avulsos, descontos fracionados ou cobranças depois da quitação, a tese é desconto indevido padrão (5.1) e o pedido de parar os débitos é só consequência: não registre cancelamento do débito automático, nem como subsidiária. Revisão ou redução de encargos pedida só para depois da exibição (\"caso constatada\", \"conforme se apurar com os documentos\") não é revisional: a tese é a exibição. Produto: consignado (ou inss) só quando a parcela é averbada e descontada direto no benefício ou na folha (consta no extrato do INSS/holerite como consignação). Parcela cobrada por débito automático numa conta bancária — ainda que seja a conta em que cai a aposentadoria, o BPC ou o Bolsa Família — é empréstimo pessoal (produto pessoal). Compras no cartão, PIX, transferências ou outras movimentações que a parte não reconhece (golpe de terceiro, falso funcionário, celular ou cartão em mãos de terceiro), sem negar um contrato de empréstimo: tese transacoes_nao_reconhecidas, não fraude, estorno ou desconto. Saque em caixa eletrônico (Banco24Horas, terminal) em que a parte diz não ter recebido as cédulas ou ter recebido menos: tese saque_eletronico, não estorno nem desconto. Se o texto recebido não traz a narrativa dos fatos e os pedidos (só capa, tabela ou anexo), diga isso em observacoes, marque precisaHumano e use confiança baixa. Ação só de exibição ou produção antecipada de prova, sem pedido de mérito (declaratória, repetição, dano moral, revisão, cancelamento): a negativa da contratação narrada é só contexto, então não registre fraude nem outra tese de mérito, nem como subsidiária. Contrato de número iniciado por 0101 é de conta corrente: o débito impugnado nele é parcela de cheque especial (9), mesmo que a parte diga não ter contratado.",
     "comparacao": "Compare a ação atual com outra ação da mesma parte e diga se há identidade de pedido e de causa de pedir, segundo os conceitos de conexão, litispendência e coisa julgada do manual. mesmaCausaDePedir é true quando as duas ações têm o mesmo fundamento contra a mesma empresa (ex.: negativa de contratação de empréstimos, descontos indevidos do mesmo tipo, mesma narrativa de fraude ou de analfabetismo), ainda que cada uma discuta um contrato, valor ou parcela diferente: é o fracionamento de demandas que o manual trata como conexão (1.2 e 1.3). Contrato diferente afasta só o mesmoPedido (e, portanto, a litispendência), não a causa de pedir. mesmaEmpresa compara a empresa do grupo no polo passivo das duas ações; se a outra ação não informa o réu, use false. Se as duas ações discutem o mesmo contrato, a empresa é a mesma (a dona do contrato), ainda que uma das iniciais indique outra empresa do grupo: isso é caso de retificação do polo, não de empresas distintas.",
     "subsidio": "Você lê subsídios enviados pela Crefisa (telas do SAG, contratos, trilhas, extratos, demonstrativos, transcrições de gravações) e extrai os dados pedidos, com página e trecho como evidência.",
     "parecer": "Você redige o parecer de defesa a partir da ficha, das diligências, dos subsídios e da decisão de regras já tomada. As decisões de regras (prescrição, polo passivo, documentos bloqueados, acordo) são definitivas: explique-as, não as altere. Aponte riscos e pendências.",

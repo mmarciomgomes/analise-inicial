@@ -216,7 +216,7 @@ const casaPrefixo = (tese, prefixos) => (prefixos || []).some((p) => tese === p 
  *           rebaixarPrincipais (todas as principais viram subsidiárias), garantir { tese, papel, motivo, sePrefixoAusente?, inicio? }
  *   texto do alerta aceita {removidas} e {antes}.
  */
-function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null, contratos = [], fatos = '' } = {}) {
+function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null, contratos = [], fatos = '', temContratoDoCliente = false } = {}) {
   const aplicadas = new Set();
   const principais = () => base.teses.filter((t) => t.papel === 'principal');
   for (const pol of pacote?.politicasTriagem || []) {
@@ -229,6 +229,8 @@ function aplicarPoliticas(base, pacote, { pedidos = [], reconhece = null, contra
     if (q.semPrincipalEm && principais().some((t) => casaPrefixo(t.tese, q.semPrincipalEm))) continue;
     if (q.reconhecimentoEm && !q.reconhecimentoEm.includes(reconhece)) continue;
     if (q.contratoPrefixos && !contratos.some((c) => q.contratoPrefixos.some((p) => c.startsWith(p)))) continue;
+    // contratoDoCliente: false = só quando os documentos do cliente não trazem contrato do grupo (ex.: contrato de outro banco)
+    if (q.contratoDoCliente !== undefined && q.contratoDoCliente !== temContratoDoCliente) continue;
     if (q.fatosSemTexto && new RegExp(q.fatosSemTexto, 'i').test(fatos)) continue;
     if (q.fatosComTexto && ![].concat(q.fatosComTexto).every((r) => new RegExp(r, 'i').test(fatos))) continue;
     aplicadas.add(pol.id);
@@ -310,6 +312,7 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos, hoj
     reconhece: triagemLLM?.respostas?.reconheceContratacao,
     contratos: [v(ficha?.contratoIdentificado?.numero), ...(ficha?.contratos || []).map((c) => v(c?.numero))].map(soDigitos).filter(Boolean),
     fatos: JSON.stringify(fichaPlana(ficha?.fatos || {})).normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
+    temContratoDoCliente: (ficha?.contratosDoCliente || []).some((n) => soDigitos(v(n))),
   });
   // modalidade da fraude pelos documentos do cliente (extração): a tese-mãe genérica ("fraude") vira a do canal do contrato
   const mf = ficha?.modalidadeFraude;

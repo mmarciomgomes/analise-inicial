@@ -100,6 +100,11 @@ function merito(ficha, decisao) {
   const itens = MERITO.filter(([ts]) => ts.some((t) => tipos.has(t))).map(([, nome]) => nome);
   // alegar analfabetismo não basta: a equipe só põe a tese quando o modelo é o da contratação a rogo
   if ((decisao?.teses || []).some((t) => /rogo/.test(t.tese))) itens.push('TESE ANALFABETO');
+  // pedido de mudar a data de vencimento das parcelas ("mora fabricada", vencimento antes do crédito do Bolsa Família):
+  // a equipe responde com a tese própria (retorno de 04/12/2026, pastas 484564 e 484591)
+  const mudaVencimento = (ficha?.pedidos || []).some((p) =>
+    /\b(mudan\w*|altera\w*|adequa\w*|modifica\w*|prorroga\w*)\b[^.]{0,60}\bvencimento/i.test(String(p?.descricao || '')));
+  if (mudaVencimento) itens.push('TESE VENCIMENTO DAS PARCELAS');
   return itens;
 }
 
