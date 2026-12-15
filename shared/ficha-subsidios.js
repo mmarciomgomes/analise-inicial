@@ -97,7 +97,7 @@ function avulsos(ficha, pacote, decisao) {
 
 const ALIENACAO = {
   merito: 'CRIAR TESE: ALIENAÇÃO FIDUCIÁRIA DO CELULAR (CLÁUSULA V.2)',
-  documentos: 'SUBSÍDIOS DA ALIENAÇÃO FIDUCIÁRIA DO CELULAR (QUADRO RESUMO COM O DISPOSITIVO DADO EM GARANTIA)',
+  // o quadro resumo com o dispositivo dado em garantia já vem com o contrato: não se abre requisição só para ele (retorno 15/12/2026, pastas 489489 e 488986)
 };
 
 function merito(ficha, decisao) {
@@ -113,6 +113,8 @@ function merito(ficha, decisao) {
   // a inicial impugna a alienação fiduciária do celular dada em garantia (cláusula V.2): ainda não há tese; a equipe deixa
   // anotado para criar e pede os subsídios para verificar o que a inicial alega (equipe, 08/12/2026, pasta 487467)
   if (v(ficha?.fatos?.impugnaAlienacaoFiduciaria)) itens.push(ALIENACAO.merito);
+  // a inicial invoca a Resolução CMN 4.790/2020 (ex.: revogação da autorização de débito em conta): a equipe quer o registro (retorno 15/12/2026, pasta 488986)
+  if (v(ficha?.fatos?.invocaResolucao4790)) itens.push('RESOLUÇÃO 4.790');
   return itens;
 }
 
@@ -150,7 +152,6 @@ function documentos(decisao, solicitacao, pacote, nomesDocs = [], ficha = null) 
     const casa = (tese, p) => p !== '_comentario' && (tese === p || String(tese).startsWith(`${p}.`));
     return [...new Set([
       ...contratoSemDocumentos(ficha),
-      ...(v(ficha?.fatos?.impugnaAlienacaoFiduciaria) ? [ALIENACAO.documentos] : []),
       ...(decisao?.teses || []).flatMap((t) => Object.keys(porTese).filter((p) => casa(t.tese, p)).flatMap((p) => porTese[p])),
       ...faltantes(decisao, pacote, nomesDocs),
     ])];

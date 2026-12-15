@@ -306,6 +306,32 @@ export async function executar(ctx) {
 
   const outras = juntarOutrasAcoes(interna.processos, doDjen);
   const relacoes = await enquadrarRelacoes(ctx, outras);
+  // litispendência / coisa julgada só pela base interna (cadastro nosso, sem o DJEN) é extintiva demais para valer sem prova:
+  // o número cadastrado pode estar errado ou o processo nem existir no tribunal (retorno da equipe, pasta 489041: a análise
+  // apontou litispendência com um número que não existe). Confirma a capa no tribunal; se não achar, vira alerta, não preliminar.
+  const naoConfirmadas = [];
+  for (const tipo of ['litispendencia', 'coisaJulgada']) {
+    const mantidas = [];
+    for (const r of relacoes[tipo]) {
+      if (r.origem !== 'interna') { mantidas.push(r); continue; }
+      const n = U.soDigitos(r.numero);
+      // só a resposta "sem capa / outro número" vale como não localizado; falha de rede mantém o enquadramento (não dá para provar o contrário)
+      let achou = true;
+      if (n.length !== 20) achou = false;
+      else {
+        try { await CAPA.consultarCapa(n); } catch (e) { achou = !/n[ãa]o foi poss[íi]vel ler a capa|outro n[úu]mero/i.test(String(e?.message || e)); }
+      }
+      if (achou) mantidas.push({ ...r, confirmadaNoTribunal: true });
+      else naoConfirmadas.push({ ...r, tipo });
+    }
+    relacoes[tipo] = mantidas;
+  }
+  if (naoConfirmadas.length) {
+    alertas.push({
+      nivel: 'atencao', regra: 'litispendencia',
+      texto: `${naoConfirmadas.map((r) => U.formatarCnj ? U.formatarCnj(r.numero) : r.numero).join(', ')}: a comparação sugere ${naoConfirmadas.map((r) => (r.tipo === 'coisaJulgada' ? 'coisa julgada' : 'litispendência')).join(' / ')} com ação da base interna, mas o processo NÃO foi localizado no tribunal (número pode estar errado ou em segredo). Não entrou como preliminar: confirme no tribunal antes de alegar.`,
+    });
+  }
   // achado só pelo NOME (sem CPF na API) só merece atenção se virou conexão/litispendência/coisa julgada: aí pode ser homônimo
   const soPeloNome = [...relacoes.conexao, ...relacoes.litispendencia, ...relacoes.coisaJulgada].filter((r) => r.origem === 'djen');
   if (soPeloNome.length) {
@@ -321,6 +347,7 @@ export async function executar(ctx) {
     cpfHash: cpf ? U.hashCurto(cpf) : null,
     outrasAcoes: outras,
     conexao: relacoes.conexao, litispendencia: relacoes.litispendencia, coisaJulgada: relacoes.coisaJulgada,
+    litispendenciaNaoConfirmada: naoConfirmadas,
     comparacoes: relacoes.analisadas, contraOutrosBancos: relacoes.contraOutrosBancos,
     advogados, advogado: pior ? { oab: `${pior.oab}/${pior.uf}`, nome: pior.nome || null, faixa: pior.faixa, score: pior.score?.total, listaCaptadores: !!pior.listaCaptadores, captadorManual: processo.captador === true && processo.captadorOrigem !== 'analise' } : { captadorManual: processo.captador === true },
     comprovante, djen: djenParte, capa,

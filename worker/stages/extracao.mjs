@@ -91,6 +91,11 @@ export async function executar(ctx) {
     ficha.fatos = { ...(ficha.fatos || {}), impugnaAlienacaoFiduciaria: { valor: true, pagina: af.pagina, doc: String(af.docId), trecho: af.texto.slice(Math.max(0, i - 120), i + 120) } };
   }
 
+  // a inicial invoca a Resolução CMN 4.790/2020 (OCR varia: "nº 4.790/2020", "4790/20")
+  const r4790 = partes.filter((p) => p.titulo === 'PETIÇÃO INICIAL').flatMap((p) => p.paginas.map((x) => ({ ...x, docId: p.docId })))
+    .find((x) => /resolu[cç][aã]o[^.\n]{0,40}?\b4\.?\s?790\b/i.test(x.texto));
+  if (r4790) ficha.fatos = { ...(ficha.fatos || {}), invocaResolucao4790: { valor: true, pagina: r4790.pagina, doc: String(r4790.docId) } };
+
   const textoInicial = partes.filter((p) => p.titulo === 'PETIÇÃO INICIAL').flatMap((p) => p.paginas.map((x) => x.texto)).join('\n');
   await ctx.salvar({
     ficha,
