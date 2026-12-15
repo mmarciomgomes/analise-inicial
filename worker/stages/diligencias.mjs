@@ -317,19 +317,29 @@ export async function executar(ctx) {
       const n = U.soDigitos(r.numero);
       // só a resposta "sem capa / outro número" vale como não localizado; falha de rede mantém o enquadramento (não dá para provar o contrário)
       let achou = true;
+      let motivo = 'o processo NÃO foi localizado no tribunal (número pode estar errado ou em segredo)';
       if (n.length !== 20) achou = false;
       else {
-        try { await CAPA.consultarCapa(n); } catch (e) { achou = !/n[ãa]o foi poss[íi]vel ler a capa|outro n[úu]mero/i.test(String(e?.message || e)); }
+        try {
+          const capaOutra = await CAPA.consultarCapa(n);
+          // existe, mas a autora do tribunal precisa ser a mesma (a base interna casa por CPF e o cadastro pode estar trocado:
+          // pasta 489041, o número cadastrado é de outra autora)
+          const ativoTrib = String(capaOutra?.poloAtivo || '');
+          if (ativoTrib && nomeAutor && U.similaridade(nomeAutor, ativoTrib) < 0.5) {
+            achou = false;
+            motivo = `no tribunal a parte autora é "${ativoTrib}", não "${nomeAutor}"`;
+          }
+        } catch (e) { achou = !/n[ãa]o foi poss[íi]vel ler a capa|outro n[úu]mero/i.test(String(e?.message || e)); }
       }
       if (achou) mantidas.push({ ...r, confirmadaNoTribunal: true });
-      else naoConfirmadas.push({ ...r, tipo });
+      else naoConfirmadas.push({ ...r, tipo, motivo });
     }
     relacoes[tipo] = mantidas;
   }
   if (naoConfirmadas.length) {
     alertas.push({
       nivel: 'atencao', regra: 'litispendencia',
-      texto: `${naoConfirmadas.map((r) => U.formatarCnj ? U.formatarCnj(r.numero) : r.numero).join(', ')}: a comparação sugere ${naoConfirmadas.map((r) => (r.tipo === 'coisaJulgada' ? 'coisa julgada' : 'litispendência')).join(' / ')} com ação da base interna, mas o processo NÃO foi localizado no tribunal (número pode estar errado ou em segredo). Não entrou como preliminar: confirme no tribunal antes de alegar.`,
+      texto: `${naoConfirmadas.map((r) => U.formatarCnj ? U.formatarCnj(r.numero) : r.numero).join(', ')}: a comparação sugere ${naoConfirmadas.map((r) => (r.tipo === 'coisaJulgada' ? 'coisa julgada' : 'litispendência')).join(' / ')} com ação da base interna, mas ${naoConfirmadas.map((r) => r.motivo).join('; ')}. Não entrou como preliminar: confirme no tribunal antes de alegar.`,
     });
   }
   // achado só pelo NOME (sem CPF na API) só merece atenção se virou conexão/litispendência/coisa julgada: aí pode ser homônimo
