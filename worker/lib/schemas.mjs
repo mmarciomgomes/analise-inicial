@@ -102,7 +102,7 @@ export function schemaFicha(pacote) {
         type: 'object',
         properties: {
           reconheceContratacao: ev({ type: ['string', 'null'], enum: ['sim', 'nao', 'parcial', 'nao_informado', null] }),
-          valoresDescontados: { type: 'array', items: { type: 'object', properties: { valor: { type: 'number' }, pagina: { type: ['integer', 'null'] } }, required: ['valor'] } },
+          valoresDescontados: { type: 'array', description: 'Valores debitados citados na inicial. Quando um lançamento é a soma de componentes (ex.: "R$ 192,39 (R$ 159,00 + R$ 33,39)"), registre o total E cada componente, em especial encargos avulsos como 33,39, 31,29 e 40,55.', items: { type: 'object', properties: { valor: { type: 'number' }, pagina: { type: ['integer', 'null'] } }, required: ['valor'] } },
           ondeOcorreDesconto: ev({ type: ['string', 'null'], enum: ['beneficio', 'conta', 'folha', 'cartao', 'boleto', 'nao_informado', null] }),
           dataScr: evStr(),
           // do relatório SCR/Registrato anexado: é o que permite achar o contrato quando a inicial não cita o número
