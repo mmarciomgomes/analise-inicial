@@ -17,6 +17,11 @@ function openai() {
   return client;
 }
 
+// Cache de prompt da OpenAI: o prefixo idêntico (instruções + manual) é cobrado bem mais barato. A chave agrupa as chamadas da
+// mesma etapa no mesmo cache. Se a API recusar o parâmetro, desliga e segue sem (não derruba a análise).
+let USAR_CACHE_KEY = String(process.env.ANALISE_LLM_CACHE_KEY ?? '1') !== '0';
+const recusouCacheKey = (e) => Number(e?.status) === 400 && /prompt_cache_key/i.test(String(e?.message || ''));
+
 // semáforo simples de concorrência
 const MAX_CONC = Math.max(1, Number(process.env.ANALISE_LLM_CONCURRENCY || 3));
 let ativos = 0;
@@ -59,19 +64,36 @@ export async function chamarEstruturado({ sistema, usuario, nome, descricao, sch
         tool_choice: { type: 'function', name: nome },
       };
       if (esforco && esforco !== 'none') req.reasoning = { effort: esforco };
-      const resp = await sem(() => openai().responses.create(req));
+      if (USAR_CACHE_KEY) req.prompt_cache_key = `analise:${nome}`;
+      let resp;
+      try {
+        resp = await sem(() => openai().responses.create(req));
+      } catch (e) {
+        if (!recusouCacheKey(e)) throw e;
+        USAR_CACHE_KEY = false; delete req.prompt_cache_key;
+        resp = await sem(() => openai().responses.create(req));
+      }
       const fc = (resp?.output || []).find((o) => o?.type === 'function_call');
       args = fc?.arguments || null;
-      uso = resp?.usage ? { entrada: resp.usage.input_tokens, saida: resp.usage.output_tokens } : null;
+      uso = resp?.usage ? { entrada: resp.usage.input_tokens, saida: resp.usage.output_tokens, emCache: resp.usage.input_tokens_details?.cached_tokens ?? 0, raciocinio: resp.usage.output_tokens_details?.reasoning_tokens ?? 0 } : null;
     } else {
-      const resp = await sem(() => openai().chat.completions.create({
+      const reqChat = {
         model: modelo,
         messages: [{ role: 'system', content: sistema }, { role: 'user', content: msgUsuario }],
         tools: [{ type: 'function', function: { name: nome, description: descricao, parameters: schema } }],
         tool_choice: { type: 'function', function: { name: nome } },
-      }));
+      };
+      if (USAR_CACHE_KEY) reqChat.prompt_cache_key = `analise:${nome}`;
+      let resp;
+      try {
+        resp = await sem(() => openai().chat.completions.create(reqChat));
+      } catch (e) {
+        if (!recusouCacheKey(e)) throw e;
+        USAR_CACHE_KEY = false; delete reqChat.prompt_cache_key;
+        resp = await sem(() => openai().chat.completions.create(reqChat));
+      }
       args = resp?.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments || null;
-      uso = resp?.usage ? { entrada: resp.usage.prompt_tokens, saida: resp.usage.completion_tokens } : null;
+      uso = resp?.usage ? { entrada: resp.usage.prompt_tokens, saida: resp.usage.completion_tokens, emCache: resp.usage.prompt_tokens_details?.cached_tokens ?? 0, raciocinio: resp.usage.completion_tokens_details?.reasoning_tokens ?? 0 } : null;
     }
     if (registrarUso && uso) await registrarUso({ ...uso, modelo, nome }).catch(() => {});
 
