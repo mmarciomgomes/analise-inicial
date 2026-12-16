@@ -100,7 +100,11 @@ function contratosDiscutidos(ficha, pacote) {
   const citados = doCliente.length
     ? numeros.map((n) => comoNoCliente(n, doCliente)).filter((n) => doCliente.includes(n))
     : numeros.filter(ehContrato);
-  const lista = id ? [comoNoCliente(id, doCliente), ...citados]
+  // superendividamento (pedido de repactuação) sem documento do cliente na pasta: a inicial lista dívidas de vários
+  // credores e não há como saber quais são nossas; vale só o contrato identificado (retorno 16/12/2026, pasta 489786)
+  const superendividado = !doCliente.length && id && (fichaP.pedidos || []).some((p) => p?.tipo === 'repactuacao');
+  const lista = superendividado ? [id]
+    : id ? [comoNoCliente(id, doCliente), ...citados]
     : citados.length ? citados
       : doCliente.length ? doCliente
         : numeros;
@@ -296,7 +300,7 @@ function ajustarExibicao(teses, { ficha, segmentos, produto, cfg }) {
 /**
  * Triagem: parte das teses sugeridas pela LLM (filtradas pela taxonomia do pacote) e aplica as regras.
  */
-function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos, hoje }) {
+function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos, hoje, nomesDocs = [] }) {
   const fatos = montarFatos({ pacote, ficha, triagemLLM, diligencias, hoje });
   const base = novaDecisao();
   const validas = idsTaxonomia(pacote);
@@ -370,6 +374,13 @@ function decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos, hoj
     for (const x of daMatriz) if (re.test(x.item)) x.item = texto.replace(/\{numero\}/g, numerosDiscutidos.join(', '));
   }
   dec.subsidiosSolicitar = dec.aguardarDespacho ? daMatriz.filter((x) => x.origem === '*') : daMatriz;
+  // documento do cliente que já veio na pasta não é pedido de novo (pacote.fichaDocumentosSeFaltar[].subsidio = item da
+  // matriz que o arquivo atende; score do cliente: retorno 16/12/2026)
+  for (const r of pacote?.fichaDocumentosSeFaltar || []) {
+    if (!r.subsidio || !r.arquivo || !nomesDocs.some((n) => new RegExp(r.arquivo, 'i').test(n))) continue;
+    const re = new RegExp(r.subsidio, 'i');
+    dec.subsidiosSolicitar = dec.subsidiosSolicitar.filter((x) => !re.test(x.item));
+  }
 
   // confiança da triagem = menor confiança entre as principais
   const confs = dec.teses.filter((t) => t.papel === 'principal' && typeof t.confianca === 'number').map((t) => t.confianca);

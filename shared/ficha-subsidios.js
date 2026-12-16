@@ -132,7 +132,7 @@ function faltantes(decisao, pacote, nomesDocs) {
 
 // contrato citado na inicial sem nenhum documento do cliente na pasta (só vieram os de outro contrato): a equipe pede
 // os documentos dele (retorno 08/12/2026, pasta 487627: inicial cita 508060006620, pasta só com 041630050769)
-function contratoSemDocumentos(ficha) {
+function contratoSemDocumentos(ficha, nomesDocs = []) {
   // o campo pode trazer mais de um número ("097002015071; 097002015292") e a inicial costuma pôr ou tirar zeros à
   // esquerda ("0000506310000284" x "506310000284", "50400160654" x "050400160654")
   const semZero = (x) => String(v(x) || '').replace(/\D/g, '').replace(/^0+/, '');
@@ -141,9 +141,18 @@ function contratoSemDocumentos(ficha) {
   const nums = partes.map(semZero).filter((x) => x.length >= 6);
   const semDv = partes.filter((x) => /\d\s*-\s*\d\s*$/.test(x)).map((x) => semZero(x.replace(/\s*-\s*\d\s*$/, '')));
   const doCliente = (ficha?.contratosDoCliente || []).map(semZero).filter(Boolean);
-  if (!nums.length || !doCliente.length) return [];
+  if (!nums.length) return [];
   const casa = (n) => doCliente.some((c) => c === n || (Math.min(c.length, n.length) >= 8 && (c.endsWith(n) || n.endsWith(c))));
-  return [...nums, ...semDv].some(casa) ? [] : [`DOCUMENTOS DO CONTRATO ${String(v(ficha.contratoIdentificado.numero)).trim()}`];
+  const pedir = [`DOCUMENTOS DO CONTRATO ${String(v(ficha.contratoIdentificado.numero)).trim()}`];
+  if (doCliente.length && ![...nums, ...semDv].some(casa)) return pedir;
+  // só vieram demonstrativos/resumo do contrato, sem o contrato em si ("_DCTO_ContratoAnexo_<nº>_…", "AnexoManual"):
+  // a equipe pede o contrato (retorno 16/12/2026, pasta 489493). Só vale com os nomes dos arquivos conhecidos.
+  if (doCliente.length && nomesDocs.length) {
+    const doContrato = nomesDocs.filter((n) => /ContratoAnexo|AnexoManual/i.test(n)).flatMap((n) => (String(n).match(/\d{6,}/g) || []).map((x) => x.replace(/^0+/, '')));
+    const temContrato = [...nums, ...semDv].some((n) => doContrato.some((d) => d === n || (Math.min(d.length, n.length) >= 8 && (d.endsWith(n) || n.endsWith(d)))));
+    if (!temContrato) return pedir;
+  }
+  return [];
 }
 
 function documentos(decisao, solicitacao, pacote, nomesDocs = [], ficha = null) {
@@ -151,7 +160,7 @@ function documentos(decisao, solicitacao, pacote, nomesDocs = [], ficha = null) 
   if (porTese) {
     const casa = (tese, p) => p !== '_comentario' && (tese === p || String(tese).startsWith(`${p}.`));
     return [...new Set([
-      ...contratoSemDocumentos(ficha),
+      ...contratoSemDocumentos(ficha, nomesDocs),
       ...(decisao?.teses || []).flatMap((t) => Object.keys(porTese).filter((p) => casa(t.tese, p)).flatMap((p) => porTese[p])),
       ...faltantes(decisao, pacote, nomesDocs),
     ])];

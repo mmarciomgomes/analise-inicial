@@ -111,3 +111,44 @@ test('ficha de subsídios: revisional sem o score do cliente entre os documentos
   assert.equal(docs(['inicial.pdf']), 'DOCUMENTOS FALTANTES/SOLICITADOS: SCORE');
   assert.equal(docs(['inicial.pdf', '07.55723195204score.pdf']), 'DOCUMENTOS FALTANTES/SOLICITADOS: -');
 });
+
+test('ficha de subsídios: pedido de mudar o vencimento das parcelas traz a tese de vencimento (retorno 04/12, pastas 484564 e 484591)', () => {
+  const merito = (descricao) => gerarFichaSubsidios({ pacote, processo: { novaPasta: '1' }, analise: { ficha: { pedidos: [{ tipo: 'dano_moral' }, { tipo: 'outro', descricao }] }, triagem: { decisao: { teses: [{ tese: 'desconto.padrao', papel: 'principal' }] } } } })
+    .split('\r\n').find((l) => l.startsWith('MÉRITO'));
+  assert.equal(merito('Mudança definitiva do vencimento para o primeiro dia útil após o crédito do benefício.'), 'MÉRITO: DANO MORAL - TESE VENCIMENTO DAS PARCELAS');
+  assert.equal(merito('Obrigação de adequar vencimento ao crédito mensal do benefício.'), 'MÉRITO: DANO MORAL - TESE VENCIMENTO DAS PARCELAS');
+  assert.equal(merito('Parcelas cobradas após o vencimento do contrato.'), 'MÉRITO: DANO MORAL');
+});
+
+test('ficha de subsídios: score em consulta SCPC "<CPF>_<NOME>_<data>_<hora>.pdf" não é pedido (retorno 08/12, pastas 487467, 487623, 487627)', () => {
+  const docs = (nomes) => gerarFichaSubsidios({ pacote, processo: { novaPasta: '1' }, analise: { ficha: {}, ingestao: { documentos: nomes.map((nome) => ({ nome })) }, triagem: { decisao: { teses: [{ tese: 'revisional.pessoal', papel: 'principal' }] } } } })
+    .split('\r\n').find((l) => l.startsWith('DOCUMENTOS'));
+  assert.equal(docs(['inicial.pdf', '553.972.042-34_ANA_PAULA_PEREIRA_GARCIA_041226_110355.pdf']), 'DOCUMENTOS FALTANTES/SOLICITADOS: -');
+  assert.equal(docs(['inicial.pdf', '55397204234_ANA_GARCIA_Criticas_EspelhoProposta.txt']), 'DOCUMENTOS FALTANTES/SOLICITADOS: SCORE');
+});
+
+test('ficha de subsídios: contrato da inicial sem documentos na pasta é pedido (retorno 08/12, pasta 487627)', () => {
+  const docs = (ficha, extras = []) => gerarFichaSubsidios({ pacote, processo: { novaPasta: '1' }, analise: { ficha, ingestao: { documentos: [{ nome: '029.278.932-76_FABIANA_041226_133552.pdf' }, ...extras.map((nome) => ({ nome }))] }, triagem: { decisao: { teses: [{ tese: 'revisional.pessoal', papel: 'principal' }] } } } })
+    .split('\r\n').find((l) => l.startsWith('DOCUMENTOS'));
+  const ctr = '_DCTO_ContratoAnexo_041630050769_FABIANA_23306.pdf';
+  assert.equal(docs({ contratoIdentificado: { numero: '508060006620' }, contratosDoCliente: ['041630050769'] }, [ctr]), 'DOCUMENTOS FALTANTES/SOLICITADOS: DOCUMENTOS DO CONTRATO 508060006620');
+  assert.equal(docs({ contratoIdentificado: { numero: '041630050769' }, contratosDoCliente: ['041630050769'] }, [ctr]), 'DOCUMENTOS FALTANTES/SOLICITADOS: -');
+  // só demonstrativos do contrato, sem o contrato em si (retorno 16/12, pasta 489493)
+  assert.equal(docs({ contratoIdentificado: { numero: '041630050769' }, contratosDoCliente: ['041630050769'] }, ['041630050769_FABIANA_Demonstrativo_Debitos_Saldo_20261210.pdf']), 'DOCUMENTOS FALTANTES/SOLICITADOS: DOCUMENTOS DO CONTRATO 041630050769');
+});
+
+test('ficha de subsídios: alienação fiduciária do celular sem tese = criar tese, sem requisição do quadro resumo (equipe 08/12 e 15/12, pastas 487467, 489489)', () => {
+  const linhas = (fatos) => gerarFichaSubsidios({ pacote, processo: { novaPasta: '1' }, analise: { ficha: { fatos, pedidos: [{ tipo: 'dano_moral' }] }, triagem: { decisao: { teses: [{ tese: 'fraude.whats', papel: 'principal' }] } } } })
+    .split('\r\n').filter((l) => /^(MÉRITO|DOCUMENTOS)/.test(l));
+  const [mer, docs] = linhas({ impugnaAlienacaoFiduciaria: { valor: true, pagina: 11 } });
+  assert.equal(mer, 'MÉRITO: DANO MORAL - CRIAR TESE: ALIENAÇÃO FIDUCIÁRIA DO CELULAR (CLÁUSULA V.2)');
+  assert.doesNotMatch(docs, /ALIENA|QUADRO RESUMO/);
+  assert.deepEqual(linhas({}).map((l) => /ALIENA/.test(l)), [false, false]);
+});
+
+test('ficha de subsídios: inicial que invoca a Resolução CMN 4.790 vai no mérito (equipe 15/12, pasta 488986)', () => {
+  const mer = (fatos) => gerarFichaSubsidios({ pacote, processo: { novaPasta: '1' }, analise: { ficha: { fatos, pedidos: [{ tipo: 'dano_moral' }] }, triagem: { decisao: { teses: [{ tese: 'fraude.whats', papel: 'principal' }] } } } })
+    .split('\r\n').find((l) => l.startsWith('MÉRITO'));
+  assert.equal(mer({ invocaResolucao4790: { valor: true, pagina: 19 } }), 'MÉRITO: DANO MORAL - RESOLUÇÃO 4.790');
+  assert.equal(mer({}), 'MÉRITO: DANO MORAL');
+});

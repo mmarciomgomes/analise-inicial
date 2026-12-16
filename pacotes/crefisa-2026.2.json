@@ -1054,12 +1054,32 @@
       "ordem": 13,
       "fonte": "Manual 5.2",
       "descricao": "Caixa no polo passivo (comum na Justiça Federal)",
+      "_comentario": "Superendividamento: a Caixa está no polo como credora de todas as dívidas, então não se pede exclusão (retorno 16/12/2026, pasta 489786).",
       "quando": {
-        "==": [
+        "and": [
           {
-            "var": "ficha.processo.caixaNoPolo"
+            "==": [
+              {
+                "var": "ficha.processo.caixaNoPolo"
+              },
+              true
+            ]
           },
-          true
+          {
+            "none": [
+              {
+                "var": "decisao.teses"
+              },
+              {
+                "==": [
+                  {
+                    "var": "tese"
+                  },
+                  "superendividamento"
+                ]
+              }
+            ]
+          }
         ]
       },
       "entao": [
@@ -2742,6 +2762,7 @@
     {
       "_comentario": "Score do cliente: vem nos documentos do ProJuris (\"<CPF>score.pdf\" ou a consulta SCPC \"Com SCORE CRÉDITO\" em \"<CPF com pontos>_<NOME>_<ddmmaa>_<hhmmss>.pdf\"); sem ele, a equipe pede (retorno 07/12/2026, pasta 486886; 08/12/2026, pastas 487467, 487623 e 487627).",
       "item": "SCORE",
+      "subsidio": "^Score do cliente",
       "arquivo": "score|^\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}_",
       "teses": [
         "revisional"

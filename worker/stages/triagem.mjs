@@ -40,7 +40,7 @@ export function decidir(ctx, triagemLLM) {
   const cpfRepresentante = U.soDigitos(D.v(analise.ficha?.autor?.representante?.cpf));
   const ficha = analise.ficha?.autor && cpfCadastro && cpfRepresentante === cpfCadastro
     ? { ...analise.ficha, autor: { ...analise.ficha.autor, representanteTitularDoCadastro: true } } : analise.ficha;
-  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos: analise.ingestao?.segmentos, hoje: new Date() });
+  const dec = D.decidirTriagem({ pacote, ficha, triagemLLM, diligencias, segmentos: analise.ingestao?.segmentos, hoje: new Date(), nomesDocs: (analise.ingestao?.documentos || []).map((d) => d.nome || d.arquivo || '') });
   dec.alertas.push(...(diligencias.alertas || []).map((a) => ({ ...a, regra: a.regra || 'diligencias' })));
   dec.precisaRevisao = D.precisaRevisao(dec, triagemLLM, config.revisao);
   return dec;
